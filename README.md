@@ -779,6 +779,37 @@ cyan → green → yellow → orange → white), with the candles, the EMA 50, v
 * **Search:** the box suggests every mainnet USDT perpetual (busiest first; stocks and metals too) as you type.
 * Read-only; Binance only (heatcharting.com merges three venues).
 
+**Support & resistance levels (the heatmap's Levels button, `arbbot/levels.py`)**
+
+Zones where a reaction is likelier, per timeframe (5m, 15m, 1h, 4h, 1d), and a plan from them. A zone is where several
+independent reasons sit at one price ("confluence"); each adds a weight, candidates within 0.3 ATR merge into one zone
+(at most 0.8 ATR wide), and one source type can add at most 3 points, so a pile of one kind cannot fake a strong zone.
+Strength 0–100.
+
+| Source | Why it matters | Weight |
+|---|---|---|
+| Order book walls (the heatmap's recording) | resting liquidity a big player defends; counted by how long it stayed a wall over the last 1–24 h (pulled walls, spoofing, count little); the 6 biggest each side | high on 5m–1h, lower on 4h / 1d |
+| Swing pivots | prices the market turned at (5-candle fractals), more turns and newer = stronger | 1 each |
+| Volume profile (last 200 candles) | POC, value-area high / low, high-volume nodes: where positions sit | 1.5 / 1 / 0.7 |
+| EMA 20 / 50 / 200 | dynamic levels many traders and bots watch | 0.5 / 0.9 / 1.2 |
+| VWAP (UTC day; week on 4h; month on 1d) and ±1σ / ±2σ | the big desks' reference price | 1.2 / 0.5 / 0.7 |
+| Previous day / week high and low, round numbers | widely watched prices | 1–1.2, 0.4 |
+
+* **RSI 14 is not a level:** it sets the lean with price vs EMA 50 / 200, VWAP and the book's imbalance. The plan does
+  not short into a strong support while RSI is under 30 (or buy into a strong resistance over 70). An oversold coin at
+  a support shows **long (bounce)**: against the trend, and labelled so.
+* **The plan** (dashed lines on the chart): long from the nearest support (a limit at its top, or now when the price is
+  in its lower half), stop 0.25 ATR under the zone, TP1 at the nearest resistance, TP2 at the next; short is the
+  mirror. Under 1.5 reward:risk it says **wait**. The terminal's ticket still sets your size and leverage.
+* **Held vs plain** (honest check): a walk-forward test over each timeframe's last 160 candles. When the price came back
+  to the nearest support (resistance) zone, did it move 1 ATR away before closing 0.5 ATR through? Shown next to a
+  plain level 1 ATR away under the same rules: green when the zones did better than that. Candles only (the book has no
+  history). On BTC in a falling market (2026-11-20) supports held 53–62% against 50–86% for plain levels, resistances
+  71–93% against 59–94%: **no method predicts levels perfectly**; read the check before trusting a zone.
+* **Walls need the recording:** the 1000-level snapshot reaches only about ±0.2% on BTC, so opening Levels starts the
+  heatmap recording of the coin; walls fill in over minutes (the panel says `book: heatmap walls` once they do).
+* Read-only, refreshed every 20 s; nothing here trades. Not advice.
+
 **Account reads (testnet and mainnet order tickets):** the bot follows its futures account over Binance's user-data
 WebSocket (a listen key): every fill, order and position change is pushed and triggers one read; otherwise it reads
 every 15 s instead of every 4 s (about 80% fewer requests; it falls back to 4 s while the stream is down). The log's
@@ -786,7 +817,8 @@ request-weight line says `stream up (N pushes)`. Your home IP is shared with oth
 "weight used" Binance reports can be above what the bot itself sends.
 
 **API** (all read-only): `GET /api/market/book` (BOOK overlay), `GET /api/market/heatmap` (`symbol`, `interval`, `t0`,
-`t1`, `res`, `plo`, `phi`, `after`), `GET /api/market/heatmap-symbols`, WebSocket `/ws/live` (`?src=book` for the
+`t1`, `res`, `plo`, `phi`, `after`), `GET /api/market/heatmap-symbols`, `GET /api/market/levels?symbol=` (support /
+resistance zones, lean and plan per timeframe, cached 20 s), WebSocket `/ws/live` (`?src=book` for the
 heatmap's exchange; send `{"sym": "BTCUSDT", "iv": "5m"}`).
 
 ## Trading bot: Freqtrade (`/trading`, `freqkit/`)

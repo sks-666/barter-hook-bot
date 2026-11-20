@@ -141,6 +141,7 @@ class Dashboard:
         self.market = market                      # an arbbot.market.MarketData for the chart / order book panel, or None
         self.book_market = book_market            # the MarketData the BOOK overlay reads (mainnet public), else `market`
         self.book = None                          # an arbbot.orderbook.BookWatch, made on the first BOOK request
+        self.levels = None                        # an arbbot.levels.Levels, made on the first levels request
         self.heat = None                          # an arbbot.heatmap.Heatmap, made on the first heatmap request
         self.live = None                          # an arbbot.livefeed.LiveFeed, made when a terminal first connects
         self.live_book = None                     # ...and one on the heatmap's exchange (mainnet), for /ws/live?src=book
@@ -467,9 +468,7 @@ class Dashboard:
             if session is None:
                 return web.json_response({"error": "the heatmap needs a live connection to Binance (off in this bot)"},
                                          status=404)
-            if self.heat is None:
-                from .heatmap import Heatmap
-                self.heat = Heatmap(src, session, whales=self.whales)
+            self._heatmap()
             num = lambda k: float(q[k]) if q.get(k) not in (None, "", "undefined", "null", "NaN") else None    # noqa: E731
             try:
                 body = await self.heat.view(q.get("symbol", ""), q.get("interval", "5m"), t0=num("t0"), t1=num("t1"),
@@ -481,6 +480,17 @@ class Dashboard:
             resp = web.json_response(body, headers={"Cache-Control": "no-store"})
             resp.enable_compression()
             return resp
+        if kind == "levels":                      # support / resistance per timeframe and a plan (arbbot/levels.py)
+            if self.levels is None:
+                from .levels import Levels
+                self.levels = Levels(self.book_market or self.market, heat_ref=self._heatmap)
+            try:
+                body = await self.levels.view(q.get("symbol", ""))
+            except ValueError as e:
+                return web.json_response({"error": str(e)}, status=400)
+            except Exception as e:                # Binance unreachable: the page says it
+                return web.json_response({"error": f"{type(e).__name__}: {str(e)[:160]}"}, status=502)
+            return web.json_response(body, headers={"Cache-Control": "no-store"})
         if kind == "book":                        # the chart's BOOK overlay: order book + taker flow, per timeframe
             if self.book is None:
                 from .orderbook import BookWatch
@@ -505,6 +515,17 @@ class Dashboard:
             return web.json_response({"error": str(e)}, status=400)
         except Exception as e:                    # Binance down, unknown symbol, rate limit: the panel shows it, nothing else
             return web.json_response({"error": f"{type(e).__name__}: {str(e)[:160]}"}, status=502)
+
+    def _heatmap(self):
+        """The heatmap's recorders (made on first use), or None without a live connection to Binance."""
+        if self.heat is None:
+            src = self.book_market or self.market
+            session = getattr(getattr(src, "client", None), "session", None)
+            if session is None:
+                return None
+            from .heatmap import Heatmap
+            self.heat = Heatmap(src, session, whales=self.whales)
+        return self.heat
 
     async def market_history(self, q) -> web.Response:
         """The terminal's EXPORT: candles for a basket of coins as one CSV file (or JSON with format=json)."""
