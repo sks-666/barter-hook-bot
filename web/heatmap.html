@@ -475,10 +475,35 @@ $("lvp").addEventListener("click", e => {
 });
 $("lvp").addEventListener("pointerdown", e => e.stopPropagation());
 $("lvp").addEventListener("wheel", e => e.stopPropagation());
+// Chart labels are queued while drawing and drawn last, each on a dark box, moved up or down when it would cover one
+// already placed (and dropped when there is no room: `must` labels are drawn anyway).
+const TAGS = { q: [], boxes: [] };
+const tag = (txt, x, y, color, o = {}) => TAGS.q.push({ txt, x, y, color, align: o.align || "left", prio: o.prio || 0, must: !!o.must,
+  font: o.font || "10.5px ui-monospace, Menlo, Consolas, monospace" });
+function drawTags(g, L) {
+  TAGS.boxes = [];
+  for (const t of TAGS.q.sort((a, b) => b.prio - a.prio)) {
+    g.font = t.font;
+    const w = g.measureText(t.txt).width + 10, h = 16, x0 = Math.max(2, Math.min(L.plotW - w - 2, t.align === "right" ? t.x - w : t.x));
+    let box = null;
+    for (const dy of [0, -16, 16, -32, 32, -48, 48]) {
+      const b = [x0, t.y - h / 2 + dy, w, h];
+      if (b[1] < 2 || b[1] + h > L.mainH - 2) continue;
+      if (!TAGS.boxes.some(o => b[0] < o[0] + o[2] && b[0] + b[2] > o[0] && b[1] < o[1] + o[3] && b[1] + b[3] > o[1])) { box = b; break; }
+    }
+    if (!box) { if (!t.must) continue; box = [x0, t.y - h / 2, w, h]; }
+    TAGS.boxes.push(box);
+    g.fillStyle = "rgba(9,10,15,0.92)"; g.strokeStyle = t.color; g.globalAlpha = 1; g.lineWidth = 1;
+    g.beginPath(); g.roundRect ? g.roundRect(box[0] + 0.5, box[1] + 0.5, box[2], box[3], 3) : g.rect(box[0] + 0.5, box[1] + 0.5, box[2], box[3]); g.fill();
+    g.globalAlpha = 0.55; g.stroke(); g.globalAlpha = 1;
+    g.fillStyle = t.color; g.textAlign = "left"; g.fillText(t.txt, box[0] + 5, box[1] + 12);
+  }
+  TAGS.q = []; g.font = "11px ui-monospace, Menlo, Consolas, monospace";
+}
 function drawLevels(g, L, v) {
   const f = OPT.levels ? lvFrame() : null; if (!f) return;
-  const label = (txt, yy, c) => { g.font = "10.5px ui-monospace, Menlo, Consolas, monospace"; const w = g.measureText(txt).width + 8, x = L.plotW - w - 78;
-    g.fillStyle = "rgba(11,13,19,0.8)"; g.fillRect(x, yy - 8, w, 15); g.fillStyle = c; g.fillText(txt, x + 4, yy + 3); };
+  const PW = Math.min(70, L.plotW * 0.08);
+  const label = (txt, yy, c) => tag(txt, L.plotW - PW - 72, yy, c, { align: "right", prio: 2, must: true });
   for (const [list, rgb, tag] of [[f.supports, "38,198,166", "S"], [f.resistances, "242,63,93", "R"]]) list.forEach((z, i) => {
     const y0 = v.y(z.hi), y1 = v.y(z.lo); if (y1 < 0 || y0 > L.mainH) return;
     const a = 0.08 + 0.22 * z.strength / 100;
@@ -492,7 +517,7 @@ function drawLevels(g, L, v) {
   for (const [k, c, t] of [["entry", "#e9ebf1", "ENTRY"], ["stop", "#f23f5d", "SL"], ["tp1", "#26c6a6", "TP1"], ["tp2", "#26c6a6", "TP2"]]) {
     const yy = Math.round(v.y(p[k])) + 0.5; if (yy < 0 || yy > L.mainH) continue;
     g.strokeStyle = c; g.beginPath(); g.moveTo(L.plotW * 0.55, yy); g.lineTo(L.plotW, yy); g.stroke();
-    g.fillStyle = c; g.font = "10.5px ui-monospace, Menlo, Consolas, monospace"; g.fillText(`${t} ${px(p[k])}`, L.plotW * 0.55 + 4, yy - 3);
+    tag(`${t} ${px(p[k])}`, L.plotW * 0.55 + 4, yy - 9, c, { prio: 3, must: true });
   }
   g.setLineDash([]); g.lineWidth = 1;
 }
@@ -501,6 +526,7 @@ function drawLevels(g, L, v) {
 const cv = $("cv");
 function draw() {
   const L = layout(), dpr = window.devicePixelRatio || 1;
+  TAGS.q = [];
   cv.width = Math.round(L.W * dpr); cv.height = Math.round(L.Ht * dpr);
   const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
   const muted = css("--muted"), lineC = css("--line"), up = css("--pos"), dn = css("--neg"), amber = css("--amber"), text = css("--text");
@@ -565,19 +591,18 @@ function draw() {
     hits.push({ x, y: yy, r, text: `${t.side === "buy" ? "Buy" : "Sell"} $${big(t.usd)} at ${px(t.price)} · ${hm(t.ts)}`, cls: t.side === "buy" ? "u" : "d" });
   }
   // liquidations: diamonds, the big ones named
-  const placed = [];
+
   if (OPT.liqs) for (const q of d.liqs || []) {
     const x = v.xT(q.ts / 1000), yy = v.y(q.price); if (x < -20 || x > L.plotW + 20) continue;
     const s = Math.max(4, Math.min(12, 2.6 * Math.sqrt(q.usd / 2e4))), longLiq = q.side === "long";
     g.fillStyle = longLiq ? css("--liq-long") : css("--liq-short"); g.globalAlpha = 0.9;
     g.beginPath(); g.moveTo(x, yy - s); g.lineTo(x + s, yy); g.lineTo(x, yy + s); g.lineTo(x - s, yy); g.closePath(); g.fill(); g.globalAlpha = 1;
     const txt = `${longLiq ? "Longs" : "Shorts"} −$${big(q.usd)}`;
-    if (q.usd >= 5e4) { g.font = "11px Geist, system-ui, sans-serif"; const tw = g.measureText(txt).width, lx = x - s - 4 - tw, ly0 = yy - s - 2;
-      if (!placed.some(r => lx < r[0] + r[2] && lx + tw > r[0] && Math.abs(ly0 - r[1]) < 12)) { g.fillText(txt, lx, ly0); placed.push([lx, ly0, tw]); }
-      g.font = "11px ui-monospace, Menlo, Consolas, monospace"; }
+    if (q.usd >= 5e4) tag(txt, x - s - 4, yy - s - 6, longLiq ? css("--liq-long") : css("--liq-short"),
+                          { align: "right", prio: q.usd / 1e9, font: "11px Geist, system-ui, sans-serif" });
     hits.push({ x, y: yy, r: s + 2, text: `${txt} liquidated at ${px(q.price)} · ${hm(q.ts)}`, cls: longLiq ? "d" : "u" });
   }
-  // liquidity profile: the book now, against the price scale (asks red above, bids green below)
+  // liquidity profile: the book now, against the price scale (asks red above, bids green below)  (its $ labels: drawTags)
   const bk = d.book;
   if (OPT.profile && bk && C) {
     const PW = Math.min(70, L.plotW * 0.08), m = stepMul(), rows = Math.ceil(C.rows / m), bid = new Float64Array(rows), ask = new Float64Array(rows);
@@ -592,8 +617,9 @@ function draw() {
         if (wall) tops.push([val, (ya + yb) / 2, c]); }
     }
     g.globalAlpha = 1;
-    tops.sort((a, b) => b[0] - a[0]).slice(0, 4).forEach(([val, yy, c]) => { g.fillStyle = c; g.textAlign = "right"; g.fillText("$" + big(val), L.plotW - PW - 4, yy + 4); g.textAlign = "left"; });
+    tops.sort((a, b) => b[0] - a[0]).slice(0, 4).forEach(([val, yy, c]) => tag("$" + big(val), L.plotW - PW - 4, yy, c, { align: "right", prio: 4 }));
   }
+  drawTags(g, L);
   g.restore();
   // price axis
   g.fillStyle = css("--panel"); g.fillRect(L.plotW, 0, AXW, L.mainH); g.strokeStyle = lineC; g.beginPath(); g.moveTo(L.plotW + 0.5, 0); g.lineTo(L.plotW + 0.5, L.Ht); g.stroke();
