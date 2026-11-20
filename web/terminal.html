@@ -900,6 +900,20 @@ async function loadAcct() {
 }
 // account money is hidden until you show it (👁 $ in the top bar; per browser): $•••• instead of the amount
 S.showBal = lsGet("term-show-bal") === "1";
+// Redraw a panel without losing where you scrolled its tables to (a redraw used to jump them back to the left).
+const SCROLLERS = '.sg-tw, [style*="overflow-x:auto"]';
+function setKeep(el, html) {
+  const pos = [...el.querySelectorAll(SCROLLERS)].map(s => [s.scrollLeft, s.scrollTop]);
+  el.innerHTML = html;
+  el.querySelectorAll(SCROLLERS).forEach((s, i) => { if (pos[i]) [s.scrollLeft, s.scrollTop] = pos[i]; });
+}
+// While you hold a table's scrollbar (or drag it on a phone) the redraws wait, then run once you let go.
+const scrollHold = { on: false, later: new Set() };
+document.addEventListener("pointerdown", e => { if (e.target.closest?.(SCROLLERS)) scrollHold.on = true; }, true);
+const scrollFree = () => { if (!scrollHold.on) return; scrollHold.on = false;
+  const fns = [...scrollHold.later]; scrollHold.later.clear(); fns.forEach(f => f()); };
+["pointerup", "pointercancel", "touchend"].forEach(t => document.addEventListener(t, () => setTimeout(scrollFree, 50), true));
+const scrollWait = fn => scrollHold.on && (scrollHold.later.add(fn), true);   // true: skip this redraw, it runs on release
 const hid = (v, f = usd) => S.showBal ? f(v) : "$••••";
 const pl = (v, f = sgMoney) => S.showBal ? f(v) : "••••";       // a P&L figure (hidden with the balances)
 const plc = v => S.showBal ? cls(v) : "";                         // ...and its green / red, which would give it away
@@ -2158,6 +2172,7 @@ async function typesPost(body) {
 }
 const fmtR = v => v == null ? "—" : sgn(v, 2) + "R";
 function renderTypes() {
+  if (scrollWait(renderTypes)) return;
   const el = $("sig-types"), T = S.types;
   if (!T) { el.innerHTML = ""; return; }
   const st = T.stats || {}, can = canControl();
@@ -2183,7 +2198,7 @@ function renderTypes() {
   const other = Object.entries(st).filter(([k]) => !T.types.some(t => t.key === k));
   if (other.length) h += `<div class="mut" style="font-size:.88em;padding:2px 8px">Also closed: ${other.map(([, r]) => `${esc(r.name)}: ${r.closed} trades, ${pl(r.pnl)} $${r.avg_r != null ? ", " + fmtR(r.avg_r) : ""}`).join(" · ")}</div>`;
   if (S.typeEdit) h += typeEditor(S.typeEdit);
-  el.innerHTML = h;
+  setKeep(el, h);
 }
 const OPN = (f, o) => ({ ">=": "≥", "<=": "≤", is: f.kind === "bool" ? "yes" : "is", not: f.kind === "bool" ? "no" : "is not" })[o];
 function condRow(part, i, c) {
@@ -2634,6 +2649,7 @@ function sigWhy(c) {
   return h;
 }
 function renderSignals() {
+  if (scrollWait(renderSignals)) return;
   const sel = document.activeElement;
   if (sel?.matches?.("[data-auto-max]:not(:disabled), [data-auto-set]:not(:disabled), [data-auto-lev]:not(:disabled)")) {   // a setting is being edited: redraw once it is left
     if (!sel.dataset.held) { sel.dataset.held = "1"; sel.addEventListener("blur", () => setTimeout(renderSignals), { once: true }); }
@@ -2680,7 +2696,7 @@ function renderSignals() {
           SIG_F.map(([k]) => fx(x, k)).join("") +
           `<td>${h ? `<span class="amb" title="the ${autoName()}'s position">● ${h}</span>` : ""}</td></tr>`; }).join("") + `</tbody></table></div>`
     : `<div class="empty">${c.rows.length ? "No coin matches this filter." : `No coin to score yet: it needs whale orders in the last ${tf}.`}</div>`;
-  el.innerHTML = sigAuto() + table + `<div class="sg-low"><div>${sigWhy(c)}</div><div>${sigTrades()}</div></div>`;
+  setKeep(el, sigAuto() + table + `<div class="sg-low"><div>${sigWhy(c)}</div><div>${sigTrades()}</div></div>`);
 }
 // the flow table's timeframe: [label, seconds]. The bot keeps a week of whale orders and liquidations (arbbot/whales.py).
 const FLOW_TF = [["1s", 1], ["5s", 5], ["15s", 15], ["30s", 30], ["1m", 60], ["5m", 300], ["15m", 900], ["30m", 1800],
