@@ -89,6 +89,7 @@
   .lvp .u { color: var(--pos); } .lvp .d { color: var(--neg); } .lvp .m { color: var(--muted); } .lvp .s { display: block; color: var(--faint); font-size: 10px; }
   .lvp .note { padding: 6px 10px; color: var(--faint); font-size: 10.5px; line-height: 1.5; white-space: normal; }
   .lvp.min table, .lvp.min .note, .lvp.min .wl { display: none; }
+  .lvp [data-lv-bell] { padding: 0 6px; font-size: 11px; } .lvp [data-lv-bell][aria-pressed="true"] { color: var(--amber); }
   .lvp .lv-rs { cursor: nesw-resize; user-select: none; touch-action: none; color: var(--muted); padding: 0 4px; font-size: 14px; line-height: 1; }
   .lvp .lv-rs:hover { color: var(--text); }
   .lvp .w { color: var(--amber); } .lvp .s.fl { color: var(--amber); }
@@ -456,7 +457,7 @@ function niceTicks(lo, hi, count) {
 }
 
 // ---- support / resistance levels (/api/market/levels, arbbot/levels.py) ------------------------------------------------
-const SR = { d: null, err: "", busy: false, sym: "", auto: null, accts: null, brk: null };
+const SR = { d: null, err: "", busy: false, sym: "", auto: null, accts: null, brk: null, la: null, laBusy: false };
 const LV_TF = { "1m": "5m", "5m": "5m", "15m": "15m", "1h": "1h", "4h": "4h" };     // the chart's timeframe -> its levels
 async function loadLevels() {
   if (!OPT.levels || SR.busy || document.hidden) return;
@@ -481,7 +482,7 @@ function renderLevels() {
   lvSize(el);
   const d = SR.d && SR.sym === H.sym ? SR.d : null;
   const head = `<div class="hd"><b>Support &amp; resistance</b><span class="m">${d ? `${esc(d.symbol)} · ${px(d.price)} · book: ${d.book === "heatmap" ? "heatmap walls" : d.book === "snapshot" ? "snapshot (walls fill in as the heatmap records)" : "none"}` : SR.err ? `<span class="d">${esc(SR.err)}</span>` : "reading…"}</span>` +
-    `<span class="sp"></span><button type="button" data-lv-min title="${OPT.lvMin ? "Show the table" : "Hide the table (the zones stay on the chart)"}">${OPT.lvMin ? "▴" : "▾"}</button>` +
+    `<span class="sp"></span>${lvBell()}<button type="button" data-lv-min title="${OPT.lvMin ? "Show the table" : "Hide the table (the zones stay on the chart)"}">${OPT.lvMin ? "▴" : "▾"}</button>` +
     `<span class="lv-rs" data-lv-rs title="Drag to resize the panel (up / right: bigger). Double-click: the default size" aria-hidden="true">⤢</span></div>`;
   if (!d) { el.innerHTML = head; return; }
   const zs = (z, k) => z ? `<span class="${k}">${px(z.lo)}–${px(z.hi)}</span><span class="s">${z.strength} · ${esc(z.why.slice(0, 2).join(", "))}</span>` : `<span class="m">—</span>`;
@@ -531,6 +532,7 @@ $("lvp").addEventListener("dblclick", e => { if (!e.target.closest("[data-lv-rs]
 window.addEventListener("resize", () => { const el = $("lvp"); if (!el.hidden) lvSize(el); });
 $("lvp").addEventListener("click", e => {
   if (e.target.closest("[data-lv-min]")) { OPT.lvMin = !OPT.lvMin; saveOpt(); renderLevels(); return; }
+  if (e.target.closest("[data-lv-bell]")) { e.stopPropagation(); lvBellToggle(); return; }
   const en = e.target.closest("[data-entry]"); if (en) { e.stopPropagation(); tkOpen(en.dataset.entry); return; }
   const tr = e.target.closest("tr[data-tf]"); if (!tr) return;
   const iv = Object.keys(LV_TF).find(k => k !== "1m" && LV_TF[k] === tr.dataset.tf);
@@ -564,6 +566,7 @@ async function loadAuto() {
     SR.auto = r.ok ? await r.json() : r.status === 404 ? false : SR.auto;
     if (SR.accts !== false) { const a = await fetch("/api/accounts", { cache: "no-store" }); SR.accts = a.ok ? await a.json() : a.status === 404 ? false : SR.accts; }
     if (!SR.brk) { const b = await fetch("/api/brackets"); if (b.ok) SR.brk = (await b.json()).tiers || {}; }
+    if (SR.la !== false) { const l = await fetch("/api/levels-alerts", { cache: "no-store" }); SR.la = l.ok ? await l.json() : l.status === 404 ? false : SR.la; }
   } catch { /* keep the last */ }
   renderLevels(); if (TK.f) tkAccts();
 }
@@ -618,6 +621,26 @@ function tkOpen(tf) {
   clearInterval(TK.timer); TK.timer = setInterval(tkCalc, 1000);
   tkCalc();
   $("tk-stop").focus();
+}
+// 🔔 Telegram: a message when one of this coin's timeframes turns into a tradeable plan (arbbot/levels_alerts.py)
+function lvBell() {
+  if (!canControl() || !SR.la) return "";
+  const on = SR.la.symbols.includes(H.sym), sym = esc(H.sym.replace(/USDT$/, ""));
+  return `<button type="button" data-lv-bell aria-pressed="${on}"${SR.laBusy ? " disabled" : ""} title="${on
+    ? `Telegram alerts ON for ${sym}: a message when one of its timeframes turns into a tradeable plan (ok). Click to stop.`
+    : `Send a Telegram message when one of ${sym}'s timeframes turns into a tradeable plan (ok: not chop, wait, skip-fees or no edge). At most ${SR.la.max_coins} coins.`}">${SR.laBusy ? "🔔 …" : on ? "🔔 " + sym + " on" : "🔕 alert"}</button>`;
+}
+async function lvBellToggle() {
+  if (!SR.la || SR.laBusy) return;
+  const on = !SR.la.symbols.includes(H.sym);
+  SR.laBusy = true; renderLevels();
+  try {
+    const r = await fetch("/api/levels-alerts", { method: "POST", headers: { "X-Token": TOKEN, "Content-Type": "application/json" }, body: JSON.stringify({ symbol: H.sym, on }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.ok) throw new Error(d.error || r.status);
+    const { ok, ok_now, ...view } = d; SR.la = view;
+  } catch (err) { alert("Telegram alert not changed: " + err.message); }
+  SR.laBusy = false; renderLevels();
 }
 // Which account the order goes to: SUB or MAIN (each has its own Binance key, balance and Trade button). Picking one
 // switches the dashboard's ACTIVE account (the same switch as the terminal's account menu, so the terminal follows);

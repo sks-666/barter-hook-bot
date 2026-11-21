@@ -127,9 +127,12 @@ class Dashboard:
 
     def __init__(self, engine: Engine, cfg: Config, web_dir: Path, market=None, paper=None, lan_key: str | None = None,
                  whales=None, alert_book=None, desk=None, macro=None, freq=None, signal_desk=None, signal_trader=None,
-                 book_market=None, accounts=None, signal_alerts=None):
+                 book_market=None, accounts=None, signal_alerts=None, levels_alerts=None):
         self.accounts = accounts
         self.signal_alerts = signal_alerts        # an arbbot.signal_alerts.SignalAlerts (Telegram on TRADE), or None
+        self.levels_alerts = levels_alerts        # an arbbot.levels_alerts.LevelsAlerts (Telegram on a levels plan)
+        if levels_alerts is not None:
+            levels_alerts.view_fn = self.levels_view
         self.engine = engine
         self.freq = freq                          # a freqkit.manager.FreqtradeManager (the /trading page), or None
         self.macro = macro                        # an arbbot.macro.MacroNews (the terminal's MACRO / NEWS panel), or None
@@ -211,6 +214,8 @@ class Dashboard:
         app.router.add_get("/api/brackets", self.brackets_get)
         app.router.add_get("/api/signal-alerts", self.signal_alerts_get)   # 🔔 Telegram when a signal turns TRADE
         app.router.add_post("/api/signal-alerts", self.signal_alerts_post)
+        app.router.add_get("/api/levels-alerts", self.levels_alerts_get)   # 🔔 Telegram when a levels plan turns ok
+        app.router.add_post("/api/levels-alerts", self.levels_alerts_post)
         app.router.add_get("/api/accounts", self.accounts_get)        # sub / main account: which one the page trades
         app.router.add_post("/api/accounts", self.accounts_post)    # maintenance-margin tiers, for liquidation prices
         app.router.add_post("/api/signal-trader", self.signal_trader_post)   # before the generic /api/{action}
@@ -246,6 +251,44 @@ class Dashboard:
         except ValueError as e:
             return web.json_response({"ok": False, "error": str(e)}, status=400)
         return web.json_response({"ok": True, "trade_now": [r["symbol"] for r in now], **self.signal_alerts.view()})
+
+    async def levels_alerts_get(self, request: web.Request) -> web.Response:
+        if self.levels_alerts is None:
+            return web.json_response({"error": "levels alerts are off in this bot"}, status=404)
+        return web.json_response(self.levels_alerts.view(), headers={"Cache-Control": "no-store"})
+
+    async def levels_alerts_post(self, request: web.Request) -> web.Response:
+        """{"symbol": "BTCUSDT", "on": true|false}: send (or stop) a Telegram message when one of the coin's
+        timeframes turns into a tradeable support / resistance plan."""
+        if not hmac.compare_digest(request.headers.get("X-Token", ""), self.token):
+            raise web.HTTPForbidden(text="bad token")
+        if self.levels_alerts is None:
+            return web.json_response({"ok": False, "error": "levels alerts are off in this bot"}, status=404)
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        body = body if isinstance(body, dict) else {}
+        try:
+            sym = self.market.check_symbol(str(body.get("symbol") or ""))
+            now = await self.levels_alerts.set_symbol(sym, body.get("on"))
+        except ValueError as e:
+            return web.json_response({"ok": False, "error": str(e)}, status=400)
+        except Exception as e:                    # Binance unreachable while reading its levels
+            return web.json_response({"ok": False, "error": f"{type(e).__name__}: {str(e)[:160]}"}, status=502)
+        return web.json_response({"ok": True, "ok_now": [f["tf"] for f in now], **self.levels_alerts.view()})
+
+    def _levels(self):
+        """The support / resistance engine (arbbot/levels.py), made on first use."""
+        if self.levels is None:
+            from .levels import Levels
+            f = self.cfg.fees
+            self.levels = Levels(self.book_market or self.market, heat_ref=self._heatmap,
+                                 fees={"maker": f.futures_maker_bps / 1e4, "taker": f.futures_taker_bps / 1e4})
+        return self.levels
+
+    async def levels_view(self, sym: str) -> dict:
+        return await self._levels().view(sym)
 
     async def accounts_get(self, request: web.Request) -> web.Response:
         if self.accounts is None:
@@ -482,13 +525,8 @@ class Dashboard:
             resp.enable_compression()
             return resp
         if kind == "levels":                      # support / resistance per timeframe and a plan (arbbot/levels.py)
-            if self.levels is None:
-                from .levels import Levels
-                f = self.cfg.fees
-                self.levels = Levels(self.book_market or self.market, heat_ref=self._heatmap,
-                                     fees={"maker": f.futures_maker_bps / 1e4, "taker": f.futures_taker_bps / 1e4})
             try:
-                body = await self.levels.view(q.get("symbol", ""))
+                body = await self.levels_view(q.get("symbol", ""))
             except ValueError as e:
                 return web.json_response({"error": str(e)}, status=400)
             except Exception as e:                # Binance unreachable: the page says it

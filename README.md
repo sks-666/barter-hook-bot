@@ -828,6 +828,11 @@ Strength 0–100.
   every number, then Confirm; it goes through the Trade button's path with all its limits (kill switch, daily loss, most
   open trades, liquidation before the stop, margin). A levels trade is closed by its stop, its targets, the maximum
   hold of its timeframe (auto close on) or you, never by a whale-signal flip. The Levels engine itself places nothing.
+* **🔔 Telegram** (the panel's header): watch the coin shown (up to 10). One message when one of its timeframes
+  turns into a tradeable plan (**ok**: not chop, wait, SKIP – fees or no edge) with the entry, zone, fill condition,
+  stop, targets, net R:R, hold rate and warnings. Not repeated while it stays ok; again only after it left ok for at
+  least one candle of its timeframe. Switching on (and a bot start) notes the plans already ok without a message.
+  Saved in `data/levels-alerts-*.json`; `GET/POST /api/levels-alerts` (`{"symbol": "BTCUSDT", "on": true}`).
 * **Backtest** (a report, not tuning): `.venv/bin/python scripts/levels_backtest.py --fetch` replays the last N
   candles per timeframe from `data/klines` (`--symbol`, `--bars`, `--tf`, `--with-no-edge`, `--out report.md`) and
   prints fill rate, win rate, average net R and max adverse excursion. Stop first when a candle touches both; no book

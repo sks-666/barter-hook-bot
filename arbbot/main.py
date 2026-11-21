@@ -572,6 +572,14 @@ async def amain(args: argparse.Namespace) -> None:
                                          venue=("REAL MONEY bot" if cfg.execution.env == "mainnet" and live else
                                                 cfg.execution.env.upper() + " bot"))
             extra.append(signal_alerts.run())
+        # Telegram alerts when a watched coin's support / resistance plan turns tradeable (the heatmap Levels panel's 🔔)
+        levels_alerts = None
+        if not args.hosted:
+            from .levels_alerts import LevelsAlerts
+            levels_alerts = LevelsAlerts(alerts.send, ROOT / "data" / f"levels-alerts-{db_path.stem}.json",
+                                         venue=("REAL MONEY bot" if cfg.execution.env == "mainnet" and live else
+                                                cfg.execution.env.upper() + " bot"))
+            extra.append(levels_alerts.run())
         # Telegram: /ideas reads the combined signal, /auto drives the auto-trader, /account lists the exchange account
         handler.signal_desk, handler.signal_trader = signal_desk, trader
         handler.ticket = ticket if isinstance(ticket, TestnetTicket) else None
@@ -579,7 +587,7 @@ async def amain(args: argparse.Namespace) -> None:
                          lan_key=phone_key, whales=whales, alert_book=alert_book, desk=desk_view_fn,
                          macro=macro, freq=freq, signal_desk=signal_desk, signal_trader=trader,
                          book_market=MarketData(stats_client, stats_client=stats_client) if stats_client else None,
-                         accounts=accounts, signal_alerts=signal_alerts)
+                         accounts=accounts, signal_alerts=signal_alerts, levels_alerts=levels_alerts)
         if args.hosted:  # public interface: the READ-ONLY page behind a login, never the dashboard with its controls
             hosted_password, hosted_user = settings_from_env()
             runner = web.AppRunner(make_hosted_app(engine, ROOT / "vercel-dashboard" / "views" / "dashboard.html",
