@@ -884,13 +884,18 @@ function draw() {
   }
   const hits = [];
   // volume bubbles: big trades, area ~ value (0 = off)
+  // (each marker gets a dark halo and a light rim so it stands out on a same-coloured candle, zone or heat)
+  const bg = css("--bg");
   const minBubble = 2.5e6 * Math.pow(1 - OPT.bubbles / 100, 2) + 1.5e5;
   if (OPT.bubbles > 0) for (const t of d.trades || []) {
     if (t.usd < minBubble) continue;
     const x = v.xT(t.ts / 1000), yy = v.y(t.price); if (x < -20 || x > L.plotW + 20) continue;
-    const r = Math.max(3, Math.min(20, Math.sqrt(t.usd / 1e5) * (0.6 + OPT.bubbles / 60))), c = t.side === "buy" ? css("--buy") : css("--sell");
-    g.fillStyle = `rgba(${c},0.18)`; g.strokeStyle = `rgba(${c},0.75)`;
-    g.beginPath(); g.arc(x, yy, r, 0, Math.PI * 2); g.fill(); g.stroke();
+    const r = Math.max(4, Math.min(20, Math.sqrt(t.usd / 1e5) * (0.6 + OPT.bubbles / 60))), buy = t.side === "buy", c = buy ? css("--buy") : css("--sell");
+    g.beginPath(); g.arc(x, yy, r, 0, Math.PI * 2);
+    g.strokeStyle = bg; g.lineWidth = 4; g.stroke();                       // dark halo
+    g.fillStyle = `rgba(${c},0.45)`; g.fill();
+    g.strokeStyle = buy ? "#8dffe6" : "#ff9aae"; g.lineWidth = 1.6; g.stroke();   // light rim
+    g.lineWidth = 1;
     hits.push({ x, y: yy, r, text: `${t.side === "buy" ? "Buy" : "Sell"} $${big(t.usd)} at ${px(t.price)} · ${hm(t.ts)}`, cls: t.side === "buy" ? "u" : "d" });
   }
   // liquidations: diamonds, the big ones named
@@ -898,8 +903,11 @@ function draw() {
   if (OPT.liqs) for (const q of d.liqs || []) {
     const x = v.xT(q.ts / 1000), yy = v.y(q.price); if (x < -20 || x > L.plotW + 20) continue;
     const s = Math.max(4, Math.min(12, 2.6 * Math.sqrt(q.usd / 2e4))), longLiq = q.side === "long";
-    g.fillStyle = longLiq ? css("--liq-long") : css("--liq-short"); g.globalAlpha = 0.9;
-    g.beginPath(); g.moveTo(x, yy - s); g.lineTo(x + s, yy); g.lineTo(x, yy + s); g.lineTo(x - s, yy); g.closePath(); g.fill(); g.globalAlpha = 1;
+    g.beginPath(); g.moveTo(x, yy - s); g.lineTo(x + s, yy); g.lineTo(x, yy + s); g.lineTo(x - s, yy); g.closePath();
+    g.strokeStyle = bg; g.lineWidth = 3.5; g.lineJoin = "round"; g.stroke();     // dark halo
+    g.fillStyle = longLiq ? css("--liq-long") : css("--liq-short"); g.fill();
+    g.strokeStyle = "rgba(255,255,255,0.85)"; g.lineWidth = 1; g.stroke();      // light rim
+    g.lineJoin = "miter";
     const txt = `${longLiq ? "Longs" : "Shorts"} −$${big(q.usd)}`;
     if (q.usd >= 5e4) tag(txt, x - s - 4, yy - s - 6, longLiq ? css("--liq-long") : css("--liq-short"),
                           { align: "right", prio: q.usd / 1e9, font: "11px Geist, system-ui, sans-serif" });
