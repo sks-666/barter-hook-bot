@@ -142,6 +142,9 @@
   .crp details table { border-collapse: collapse; width: 100%; margin: 6px 0; } .crp details td, .crp details th { border: 1px solid var(--grid); padding: 3px 6px; text-align: left; vertical-align: top; }
   .crp details th { color: var(--faint); font-weight: 500; } .crp details p { margin: 6px 0; color: var(--muted); }
   .crp .note { padding: 6px 10px; color: var(--faint); font-size: 10.5px; }
+  .lvp .hd, .crp .hd { cursor: grab; touch-action: none; user-select: none; }
+  .lvp.drag, .crp.drag { box-shadow: 0 8px 28px rgba(0,0,0,.55); } .lvp.drag .hd, .crp.drag .hd { cursor: grabbing; }
+  .lvp .hd button, .crp .hd button { cursor: pointer; }
   .crp .cr-rs { cursor: nesw-resize; user-select: none; touch-action: none; color: var(--muted); padding: 0 2px; font-size: 14px; line-height: 1; }
   .crp .cr-rs:hover { color: var(--text); }
   .crp.min .tiles, .crp.min ul, .crp.min details, .crp.min .note, .crp.min .vd p { display: none; }
@@ -512,7 +515,7 @@ function renderLevels() {
   el.classList.toggle("min", OPT.lvMin);
   lvSize(el);
   const d = SR.d && SR.sym === H.sym ? SR.d : null;
-  const head = `<div class="hd"><b>Support &amp; resistance</b><span class="m">${d ? `${esc(d.symbol)} · ${px(d.price)} · book: ${d.book === "heatmap" ? "heatmap walls" : d.book === "snapshot" ? "snapshot (walls fill in as the heatmap records)" : "none"}` : SR.err ? `<span class="d">${esc(SR.err)}</span>` : "reading…"}</span>` +
+  const head = `<div class="hd" title="Drag this bar to move the panel anywhere on the chart · double-click it: back to its place"><b>Support &amp; resistance</b><span class="m">${d ? `${esc(d.symbol)} · ${px(d.price)} · book: ${d.book === "heatmap" ? "heatmap walls" : d.book === "snapshot" ? "snapshot (walls fill in as the heatmap records)" : "none"}` : SR.err ? `<span class="d">${esc(SR.err)}</span>` : "reading…"}</span>` +
     `<span class="sp"></span>${lvBell()}<button type="button" data-lv-min title="${OPT.lvMin ? "Show the table" : "Hide the table (the zones stay on the chart)"}">${OPT.lvMin ? "▴" : "▾"}</button>` +
     `<span class="lv-rs" data-lv-rs title="Drag to resize the panel (up / right: bigger). Double-click: the default size" aria-hidden="true">⤢</span></div>`;
   if (!d) { el.innerHTML = head; return; }
@@ -550,13 +553,16 @@ function lvSize(el) {
   else { el.style.width = ""; el.style.maxWidth = ""; }
   if (OPT.lvH && !OPT.lvMin) { el.style.height = Math.max(120, Math.min(maxH, OPT.lvH)) + "px"; el.style.maxHeight = "none"; }
   else { el.style.height = ""; el.style.maxHeight = OPT.lvH ? "none" : ""; }
+  placePanel(el);
 }
 $("lvp").addEventListener("pointerdown", e => {
   const g = e.target.closest("[data-lv-rs]"); if (!g) return;
   e.preventDefault();
   const el = $("lvp"), r = el.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
   if (OPT.lvMin) { OPT.lvMin = false; renderLevels(); }
-  const move = ev => { OPT.lvW = Math.round(r.width + ev.clientX - x0); OPT.lvH = Math.round(r.height - (ev.clientY - y0)); lvSize(el); };
+  const box = el.parentElement.getBoundingClientRect();
+  const move = ev => { OPT.lvW = Math.round(r.width + ev.clientX - x0); OPT.lvH = Math.round(r.height - (ev.clientY - y0)); lvSize(el);
+    if (OPT.lvPos) { OPT.lvPos = { x: OPT.lvPos.x, y: Math.round(r.bottom - box.top - el.offsetHeight) }; placePanel(el); } };   // the bottom stays
   const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); saveOpt(); };
   window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
 });
@@ -602,7 +608,7 @@ function renderCrowd() {
   el.hidden = !OPT.crowd; if (!OPT.crowd) return;
   el.classList.toggle("min", OPT.crMin);
   const d = CR.d && CR.key === H.sym + "|" + H.iv ? CR.d : null;
-  const head = `<div class="hd"><b>Crowd positioning</b><span class="m" title="Binance's ${d ? d.period : ""} totals; the move is judged over the last ${d ? esc(d.window_label || "") : ""}">${d ? `${esc(d.symbol.replace(/USDT$/, ""))} · ${d.period} · last ${esc(d.window_label || "")}` : CR.err ? `<span class="d">${esc(CR.err)}</span>` : "reading…"}</span>` +
+  const head = `<div class="hd" title="Drag this bar to move the panel anywhere on the chart · double-click it: back to its place"><b>Crowd positioning</b><span class="m" title="Binance's ${d ? d.period : ""} totals; the move is judged over the last ${d ? esc(d.window_label || "") : ""}">${d ? `${esc(d.symbol.replace(/USDT$/, ""))} · ${d.period} · last ${esc(d.window_label || "")}` : CR.err ? `<span class="d">${esc(CR.err)}</span>` : "reading…"}</span>` +
     `<span class="sp"></span><button type="button" data-cr-min title="${OPT.crMin ? "Show the details" : "Show only the verdict"}">${OPT.crMin ? "▾" : "▴"}</button>` +
     `<button type="button" data-cr-x title="Close (the Crowd button opens it again)">✕</button>` +
     `<span class="cr-rs" data-cr-rs title="Drag to resize the panel (left / down: bigger). Double-click: the default size" aria-hidden="true">⤡</span></div>`;
@@ -649,11 +655,13 @@ function renderCrowd() {
 function crSize() {
   const el = $("crp"), lv = $("lvp"); if (el.hidden) return;
   const box = el.parentElement.getBoundingClientRect(), top = el.getBoundingClientRect().top, narrow = innerWidth <= 760;
-  const floor = !lv.hidden && !narrow ? lv.getBoundingClientRect().top - 8 : box.bottom - 40;
+  // both in their places: stay above the Levels panel; once either is moved, only the chart's bottom limits it
+  const floor = !lv.hidden && !narrow && !OPT.crPos && !OPT.lvPos ? lv.getBoundingClientRect().top - 8 : box.bottom - 8;
   const room = Math.max(140, floor - top);
   el.style.maxHeight = room + "px";
   if (OPT.crW && !narrow) { el.style.width = Math.max(300, Math.min(box.width - 100, OPT.crW)) + "px"; } else el.style.width = "";
   el.style.height = OPT.crH && !OPT.crMin ? Math.max(140, Math.min(room, OPT.crH)) + "px" : "";
+  placePanel(el);
 }
 window.addEventListener("resize", crSize);
 $("crp").addEventListener("click", e => {
@@ -665,11 +673,41 @@ $("crp").addEventListener("pointerdown", e => {
   e.preventDefault();
   if (OPT.crMin) { OPT.crMin = false; renderCrowd(); }
   const el = $("crp"), r = el.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
-  const move = ev => { OPT.crW = Math.round(r.width - (ev.clientX - x0)); OPT.crH = Math.round(r.height + (ev.clientY - y0)); crSize(); };
+  const box = el.parentElement.getBoundingClientRect();
+  const move = ev => { OPT.crW = Math.round(r.width - (ev.clientX - x0)); OPT.crH = Math.round(r.height + (ev.clientY - y0)); crSize();
+    if (OPT.crPos) { OPT.crPos = { x: Math.round(r.right - box.left - el.offsetWidth), y: OPT.crPos.y }; placePanel(el); } };   // the right edge stays
   const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); saveOpt(); };
   window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
 });
 $("crp").addEventListener("dblclick", e => { if (!e.target.closest("[data-cr-rs]")) return; OPT.crW = OPT.crH = 0; saveOpt(); crSize(); });
+// ---- both panels move: drag the title bar anywhere on the chart; the place is remembered (OPT.lvPos / crPos, in px
+// from the chart's top-left) and kept inside the chart when it shrinks. Double-click the title bar: back to its place.
+function placePanel(el) {
+  const p = OPT[el.id === "lvp" ? "lvPos" : "crPos"], box = el.parentElement;
+  if (!p) { el.style.left = el.style.top = el.style.right = el.style.bottom = ""; return; }
+  const x = Math.max(0, Math.min(box.clientWidth - Math.min(el.offsetWidth, box.clientWidth), p.x));
+  const y = Math.max(0, Math.min(box.clientHeight - 32, p.y));                   // at least its title bar stays in view
+  Object.assign(el.style, { left: x + "px", top: y + "px", right: "auto", bottom: "auto" });
+}
+function panelDrag(e) {
+  const el = e.currentTarget;
+  if (e.button !== 0 || !e.target.closest(".hd") || e.target.closest("button, a, input, select, [data-lv-rs], [data-cr-rs]")) return;
+  e.preventDefault();
+  const k = el.id === "lvp" ? "lvPos" : "crPos", box = el.parentElement.getBoundingClientRect(), r = el.getBoundingClientRect();
+  const sx = r.left - box.left, sy = r.top - box.top, x0 = e.clientX, y0 = e.clientY;
+  el.classList.add("drag");
+  const move = ev => { OPT[k] = { x: Math.round(sx + ev.clientX - x0), y: Math.round(sy + ev.clientY - y0) }; placePanel(el); crSize(); };
+  const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); el.classList.remove("drag");
+    if (OPT[k]) OPT[k] = { x: parseFloat(el.style.left) || 0, y: parseFloat(el.style.top) || 0 };   // keep where it was clamped to
+    saveOpt(); };
+  window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+}
+function panelHome(e) {
+  const el = e.currentTarget;
+  if (!e.target.closest(".hd") || e.target.closest("button, a, input, select, [data-lv-rs], [data-cr-rs]")) return;
+  OPT[el.id === "lvp" ? "lvPos" : "crPos"] = null; saveOpt(); placePanel(el); crSize();
+}
+for (const id of ["lvp", "crp"]) { $(id).addEventListener("pointerdown", panelDrag); $(id).addEventListener("dblclick", panelHome); }
 $("crp").addEventListener("toggle", e => { if (e.target.matches("[data-cr-help]")) { OPT.crHelp = e.target.open; saveOpt(); } }, true);
 $("crp").addEventListener("pointerdown", e => e.stopPropagation());
 $("crp").addEventListener("wheel", e => e.stopPropagation());
