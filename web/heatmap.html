@@ -532,6 +532,7 @@ async function loadAuto() {
   renderLevels(); if (TK.f) tkAccts();
 }
 setInterval(loadAuto, 20000); setTimeout(loadAuto, 0);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && SR.auto == null) loadAuto(); });   // opened in a background tab
 const TK = { f: null, timer: null, sending: false };
 const tkNow = () => (LV.sym === H.sym && LV.last) || SR.d?.price || null;
 function tkOpen(tf) {
@@ -544,7 +545,8 @@ function tkOpen(tf) {
   const lv = a.leverage_range || [1, 60], d = Math.abs(p.entry - p.stop) / p.entry;
   const size = Math.min(a.size_usd || a.risk_usd / d, a.max_usd), wait = Math.round((a.entry_ttl_s || 1800) / 60);
   const tp1 = p.tp2 != null ? p.tp1 : null, tp2 = p.tp2 != null ? p.tp2 : p.tp1;   // one target: all closes there
-  TK.lv = { entry: p.entry, stop: p.stop, tp1, tp2 };
+  const rp = v => { if (v == null) return null; const a = Math.abs(v); return +v.toFixed(a >= 1000 ? 1 : a >= 100 ? 2 : a >= 1 ? 4 : a >= 0.01 ? 5 : 7); };  // the page's price precision
+  TK.lv = { entry: rp(p.entry), stop: rp(p.stop), tp1: rp(tp1), tp2: rp(tp2) };
   const inp = (id, v, lbl, hint = "") => `<label class="tk-f"><span>${lbl}</span><input id="${id}" type="number" step="any" min="0" value="${v ?? ""}" inputmode="decimal">${hint ? `<i>${hint}</i>` : ""}</label>`;
   el.innerHTML = `<div class="tk mono" role="dialog" aria-modal="true" aria-labelledby="tk-h">
     <div class="tk-top ${real ? "real" : ""}" id="tk-top">${real ? "⚠ REAL MONEY · " : ""}${esc(acct)}</div>
@@ -555,10 +557,10 @@ function tkOpen(tf) {
       <button type="button" id="tk-reset" title="Put the plan's levels back">plan levels</button></div>
     <div class="tk-now"><b>Limit</b>&nbsp;at the entry price only <span class="mut">(levels never enter at market: fills only at that price or better)</span></div>
     <div class="tk-grid">
-      ${inp("tk-entry", p.entry, "Entry (limit)", "zone's near edge")}
-      ${inp("tk-stop", p.stop, "Stop loss (SL)", "closes all, on Binance")}
-      ${inp("tk-tp1", tp1, "TP1", "half closes · blank = none")}
-      ${inp("tk-tp2", tp2, "TP2 (take profit)", "the rest closes")}
+      ${inp("tk-entry", TK.lv.entry, "Entry (limit)", "zone's near edge")}
+      ${inp("tk-stop", TK.lv.stop, "Stop loss (SL)", "closes all, on Binance")}
+      ${inp("tk-tp1", TK.lv.tp1, "TP1", "half closes · blank = none")}
+      ${inp("tk-tp2", TK.lv.tp2, "TP2 (take profit)", "the rest closes")}
       ${inp("tk-size", +size.toFixed(2), "Position size $", "at most $" + a.max_usd)}
       <label class="tk-f"><span>Leverage</span><select id="tk-lev">${Array.from({ length: lv[1] - lv[0] + 1 }, (_, i) => lv[0] + i).map(k => `<option value="${k}"${k === a.leverage ? " selected" : ""}>${k}x</option>`).join("")}</select><i>isolated margin</i></label>
       ${inp("tk-wait", wait, "Limit waits (min)", "then it is cancelled")}
