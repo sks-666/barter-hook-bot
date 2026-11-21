@@ -776,6 +776,9 @@ cyan → green → yellow → orange → white), with the candles, the EMA 50, v
   volume bubbles (big trades; 0 = off), liquidity profile (the book now as thin lines at the right edge, red asks above,
   teal bids below), liquidations (diamonds, the big ones named), strength level (a −100…+100 pane: bids vs asks within
   ±0.5% over time) and walls ≥ × median (bands that big glow white-hot).
+* **Panels (Levels, Crowd):** drag a panel's title bar to move it anywhere on the chart; drag its corner grip (⤢ / ⤡)
+  to resize it. Both are remembered in this browser; double-click the title bar to put it back in its place, the grip
+  for its default size. ▾ / ▴ folds it to the header or the verdict.
 * **Search:** the box suggests every mainnet USDT perpetual (busiest first; stocks and metals too) as you type.
 * Read-only; Binance only (heatcharting.com merges three venues).
 
