@@ -133,6 +133,7 @@
   <button type="button" class="gear" id="b-opt" aria-haspopup="true" aria-expanded="false" title="Liquidity heatmap options">⚙</button>
   <button type="button" id="b-candles" aria-pressed="true" title="Candles">Candles</button>
   <button type="button" id="b-lv" aria-pressed="true" title="Support and resistance zones and a trade plan per timeframe: order-book walls, swing pivots, volume profile, EMA 20/50/200, VWAP, RSI. Read-only, not advice">Levels</button>
+  <button type="button" id="b-bal" aria-pressed="false" title="Show or hide your account balances (hidden by default; the same setting as the terminal's 👁 $)">👁 $</button>
   <button type="button" id="b-reset" class="hide-sm" title="Reset the view (or double-click the chart)">⟲ Reset</button>
   <span class="sp"></span>
   <span class="help hide-sm">wheel: zoom · drag: pan · drag the price scale: stretch · double-click: reset</span>
@@ -521,6 +522,18 @@ $("lvp").addEventListener("wheel", e => e.stopPropagation());
 const TOKEN = "__TOKEN__";
 const canControl = () => !TOKEN.startsWith("__");                 // a page not served by the bot has no token
 const TF_SEC = { "5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400 };
+// 👁 $: account balances hidden unless shown, the SAME setting as the terminal's button (this browser remembers it)
+let showBal = ls.get("term-show-bal") === "1";
+const bal = v => showBal ? "$" + v.toFixed(2) : "$••••";
+function setShowBal(on, save = true) {
+  showBal = on; if (save) ls.set("term-show-bal", on ? "1" : "0");
+  const b = $("b-bal");
+  b.setAttribute("aria-pressed", String(on)); b.textContent = on ? "👁 $ shown" : "👁 $";
+  b.title = on ? "Hide your account balances" : "Show your account balances (hidden by default; the same setting as the terminal's 👁 $)";
+  if (TK.f) { tkAccts(); tkCalc(); }
+}
+$("b-bal").addEventListener("click", () => setShowBal(!showBal));
+window.addEventListener("storage", e => { if (e.key === "term-show-bal") setShowBal(e.newValue === "1", false); });   // the terminal's tab
 async function loadAuto() {
   if (!canControl() || SR.auto === false || document.hidden) return;
   try {
@@ -534,6 +547,7 @@ async function loadAuto() {
 setInterval(loadAuto, 20000); setTimeout(loadAuto, 0);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && SR.auto == null) loadAuto(); });   // opened in a background tab
 const TK = { f: null, timer: null, sending: false };
+if (showBal) setShowBal(true, false);                             // the button as this browser left it
 const tkNow = () => (LV.sym === H.sym && LV.last) || SR.d?.price || null;
 function tkOpen(tf) {
   const a = SR.auto, f = SR.d?.frames.find(x => x.tf === tf), p = f?.plan;
@@ -590,8 +604,8 @@ function tkAccts() {
   if (!el) return;
   if (!A || !(A.accounts?.length > 1)) { el.innerHTML = ""; return; }
   el.innerHTML = `<span class="mut">Account</span>` + A.accounts.map(x => {
-    const on = x.name === A.active, bal = x.available != null ? ` · $${x.available.toFixed(2)} available` : x.error ? " · not read" : "";
-    return `<button type="button" data-acct="${esc(x.name)}" aria-pressed="${on}"${x.trade_button ? "" : " disabled"} title="${x.trade_button ? `Trade with the ${esc(x.label)} account (REAL MONEY)` : "No Trade button on this account"}: ${x.positions} open">${esc(x.label)}${bal}</button>`;
+    const on = x.name === A.active, av = x.available != null ? ` · ${bal(x.available)} available` : x.error ? " · not read" : "";
+    return `<button type="button" data-acct="${esc(x.name)}" aria-pressed="${on}"${x.trade_button ? "" : " disabled"} title="${x.trade_button ? `Trade with the ${esc(x.label)} account (REAL MONEY)` : "No Trade button on this account"}: ${x.positions} open">${esc(x.label)}${av}</button>`;
   }).join("") + `<span class="mut s">the terminal switches with it</span>`;
   const top = $("tk-top"), real = SR.auto?.manual_only;
   if (top) top.textContent = `${real ? "⚠ REAL MONEY · " : ""}${A.label} account`;
@@ -600,7 +614,7 @@ async function tkAcct(name) {
   const A = SR.accts, row = A?.accounts.find(x => x.name === name);
   if (!row || name === A.active) return;
   if (!confirm(`Trade the ${row.label} account?\n\nThis order and from now on the dashboard's ticket, balances and Trade button use the ${row.label} account (REAL MONEY` +
-               `${row.available != null ? `, $${row.available.toFixed(2)} available` : ""}). Open trades on the ${A.label} account stay open with their stops and targets.`)) return;
+               `${row.available != null && showBal ? `, $${row.available.toFixed(2)} available` : ""}). Open trades on the ${A.label} account stay open with their stops and targets.`)) return;
   $("tk-msg").textContent = "switching…";
   try {
     const r = await fetch("/api/accounts", { method: "POST", headers: { "X-Token": TOKEN, "Content-Type": "application/json" }, body: JSON.stringify({ active: name }) });
@@ -654,7 +668,7 @@ function tkCalc() {
     const win1 = p.tp1 != null ? q * half * (Math.abs(p.tp1 - E) - E * fz.maker - p.tp1 * fz.maker) : null;
     const win2 = q * (1 - half) * (Math.abs(p.tp2 - E) - E * fz.maker - p.tp2 * fz.maker);
     const both = (win1 || 0) + win2, need = m * 1.02, avail = a.available;
-    if (avail != null && need > avail) errs.push(`Needs ~$${need.toFixed(2)} of margin; $${avail.toFixed(2)} is available.`);
+    if (avail != null && need > avail) errs.push(`Needs ~$${need.toFixed(2)} of margin; ${showBal ? "$" + avail.toFixed(2) + " is available" : "more than is available"}.`);
     if (feeLoss > 0.2 * q * Math.abs(E - p.stop)) warns.push(`Round-trip fees are ${(feeLoss / (q * Math.abs(E - p.stop)) * 100).toFixed(0)}% of the risk (over 20%): the plan rule says SKIP.`);
     const pc = x => ((x - E) / E * 100 >= 0 ? "+" : "") + ((x - E) / E * 100).toFixed(2) + "%";
     if (now) {
@@ -674,7 +688,7 @@ function tkCalc() {
       row(p.tp1 != null ? "TP2 (rest)" : "TP2 (all)", `${px(p.tp2)} <i>${pc(p.tp2)} · +$${win2.toFixed(2)} net</i>`, "up") +
       row("Win at both targets", `+$${both.toFixed(2)} <i>${(both / risk).toFixed(2)} × the loss, after fees</i>`, "up") +
       row("Position", `$${pos.toFixed(2)} <i>${(q).toPrecision(4)} ${esc(TK.sym.replace(/USDT$/, ""))}</i>`) +
-      row("Margin", `$${need.toFixed(2)} <i>at ${lev}x${avail != null ? " · $" + avail.toFixed(2) + " available" : ""}</i>`, avail != null && need > avail ? "dn" : "") +
+      row("Margin", `$${need.toFixed(2)} <i>at ${lev}x${avail != null ? " · " + bal(avail) + " available" : ""}</i>`, avail != null && need > avail ? "dn" : "") +
       row("Liquidation", `${liq > 0 ? px(liq) : "none"} <i>${liq > 0 ? pc(liq) : ""} · ${liqFirst ? "⚠ before the stop" : "after the stop"} · maint. ${(mmr * 100).toFixed(2)}%</i>`, liqFirst ? "dn" : "") +
       row("Fees", `maker ${(fz.maker * 100).toFixed(3)}% entry/TP · taker ${(fz.taker * 100).toFixed(3)}% stop`, "mut");
   }
