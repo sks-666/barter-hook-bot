@@ -142,6 +142,8 @@
   .crp details table { border-collapse: collapse; width: 100%; margin: 6px 0; } .crp details td, .crp details th { border: 1px solid var(--grid); padding: 3px 6px; text-align: left; vertical-align: top; }
   .crp details th { color: var(--faint); font-weight: 500; } .crp details p { margin: 6px 0; color: var(--muted); }
   .crp .note { padding: 6px 10px; color: var(--faint); font-size: 10.5px; }
+  .crp .cr-rs { cursor: nesw-resize; user-select: none; touch-action: none; color: var(--muted); padding: 0 2px; font-size: 14px; line-height: 1; }
+  .crp .cr-rs:hover { color: var(--text); }
   .crp.min .tiles, .crp.min ul, .crp.min details, .crp.min .note, .crp.min .vd p { display: none; }
   @media (max-width: 760px) { .crp { right: 10px; left: 10px; width: auto; top: 34px; } }
   @media (max-width: 760px) { .lvp { max-width: calc(100% - 20px); bottom: 30px; } }
@@ -602,7 +604,8 @@ function renderCrowd() {
   const d = CR.d && CR.key === H.sym + "|" + H.iv ? CR.d : null;
   const head = `<div class="hd"><b>Crowd positioning</b><span class="m" title="Binance's ${d ? d.period : ""} totals; the move is judged over the last ${d ? esc(d.window_label || "") : ""}">${d ? `${esc(d.symbol.replace(/USDT$/, ""))} · ${d.period} · last ${esc(d.window_label || "")}` : CR.err ? `<span class="d">${esc(CR.err)}</span>` : "reading…"}</span>` +
     `<span class="sp"></span><button type="button" data-cr-min title="${OPT.crMin ? "Show the details" : "Show only the verdict"}">${OPT.crMin ? "▾" : "▴"}</button>` +
-    `<button type="button" data-cr-x title="Close (the Crowd button opens it again)">✕</button></div>`;
+    `<button type="button" data-cr-x title="Close (the Crowd button opens it again)">✕</button>` +
+    `<span class="cr-rs" data-cr-rs title="Drag to resize the panel (left / down: bigger). Double-click: the default size" aria-hidden="true">⤡</span></div>`;
   if (!d || !d.verdict) { el.innerHTML = head; return; }
   const v = d.verdict, sg = (x, n = 2) => x == null ? "—" : (x > 0 ? "+" : "") + x.toFixed(n);
   const col = x => x == null ? "" : x > 0 ? "u" : x < 0 ? "d" : "";
@@ -642,17 +645,31 @@ function renderCrowd() {
   crSize();
 }
 // keep the panel's bottom above the Levels panel's top (whatever size that one is dragged to)
+// Its size: dragged from the ⤡ grip (left: wider, down: taller), remembered (OPT.crW / crH); double-click resets.
 function crSize() {
   const el = $("crp"), lv = $("lvp"); if (el.hidden) return;
-  const box = el.parentElement.getBoundingClientRect(), top = el.getBoundingClientRect().top;
-  const floor = !lv.hidden && innerWidth > 760 ? lv.getBoundingClientRect().top - 8 : box.bottom - 40;
-  el.style.maxHeight = Math.max(140, floor - top) + "px";
+  const box = el.parentElement.getBoundingClientRect(), top = el.getBoundingClientRect().top, narrow = innerWidth <= 760;
+  const floor = !lv.hidden && !narrow ? lv.getBoundingClientRect().top - 8 : box.bottom - 40;
+  const room = Math.max(140, floor - top);
+  el.style.maxHeight = room + "px";
+  if (OPT.crW && !narrow) { el.style.width = Math.max(300, Math.min(box.width - 100, OPT.crW)) + "px"; } else el.style.width = "";
+  el.style.height = OPT.crH && !OPT.crMin ? Math.max(140, Math.min(room, OPT.crH)) + "px" : "";
 }
 window.addEventListener("resize", crSize);
 $("crp").addEventListener("click", e => {
   if (e.target.closest("[data-cr-min]")) { OPT.crMin = !OPT.crMin; saveOpt(); renderCrowd(); return; }
   if (e.target.closest("[data-cr-x]")) { OPT.crowd = false; saveOpt(); syncBtns(); renderCrowd(); }
 });
+$("crp").addEventListener("pointerdown", e => {
+  if (!e.target.closest("[data-cr-rs]")) return;
+  e.preventDefault();
+  if (OPT.crMin) { OPT.crMin = false; renderCrowd(); }
+  const el = $("crp"), r = el.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
+  const move = ev => { OPT.crW = Math.round(r.width - (ev.clientX - x0)); OPT.crH = Math.round(r.height + (ev.clientY - y0)); crSize(); };
+  const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); saveOpt(); };
+  window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+});
+$("crp").addEventListener("dblclick", e => { if (!e.target.closest("[data-cr-rs]")) return; OPT.crW = OPT.crH = 0; saveOpt(); crSize(); });
 $("crp").addEventListener("toggle", e => { if (e.target.matches("[data-cr-help]")) { OPT.crHelp = e.target.open; saveOpt(); } }, true);
 $("crp").addEventListener("pointerdown", e => e.stopPropagation());
 $("crp").addEventListener("wheel", e => e.stopPropagation());
