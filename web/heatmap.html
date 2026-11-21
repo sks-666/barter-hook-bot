@@ -686,7 +686,7 @@ function placePanel(el) {
   const p = OPT[el.id === "lvp" ? "lvPos" : "crPos"], box = el.parentElement;
   if (!p) { el.style.left = el.style.top = el.style.right = el.style.bottom = ""; return; }
   const x = Math.max(0, Math.min(box.clientWidth - Math.min(el.offsetWidth, box.clientWidth), p.x));
-  const y = Math.max(0, Math.min(box.clientHeight - 32, p.y));                   // at least its title bar stays in view
+  const y = Math.max(0, Math.min(box.clientHeight - Math.min(el.offsetHeight, box.clientHeight), p.y));   // all of it in view
   Object.assign(el.style, { left: x + "px", top: y + "px", right: "auto", bottom: "auto" });
 }
 function panelDrag(e) {
