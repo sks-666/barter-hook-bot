@@ -174,5 +174,40 @@ class View(unittest.IsolatedAsyncioTestCase):
             await view(m, "BTCUSDT", "3m")
 
 
+class Routes(unittest.IsolatedAsyncioTestCase):
+    """GET /api/market/positioning and the guide page /heatmap/guide."""
+    async def asyncSetUp(self):
+        from pathlib import Path
+        from types import SimpleNamespace
+
+        from aiohttp.test_utils import TestClient, TestServer
+
+        from arbbot.server import Dashboard
+        cfg = SimpleNamespace(server=SimpleNamespace(host="127.0.0.1", port=1), feed=SimpleNamespace(interval_s=1.0))
+        self.dash = Dashboard(SimpleNamespace(swing=None), cfg, Path("web"), market=FakeMarket())
+        server = TestServer(self.dash.make_app())
+        await server.start_server()
+        self.dash.allowed_hosts.add(f"127.0.0.1:{server.port}")
+        self.client = TestClient(server)
+        await self.client.start_server()
+
+    async def asyncTearDown(self):
+        await self.client.close()
+
+    async def test_positioning(self):
+        r = await self.client.get("/api/market/positioning?symbol=BTCUSDT&interval=1h")
+        self.assertEqual(r.status, 200)
+        self.assertEqual((await r.json())["period"], "1h")
+        r = await self.client.get("/api/market/positioning?symbol=BTCUSDT&interval=3m")
+        self.assertEqual(r.status, 400)
+
+    async def test_the_guide_page(self):
+        r = await self.client.get("/heatmap/guide")
+        self.assertEqual(r.status, 200)
+        html = await r.text()
+        self.assertIn("How to read the Crowd panel", html)
+        self.assertIn("Not advice", html)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crowd Panel Guide</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  /* the same dark look as the heatmap (web/heatmap.html); this page is always dark */
+  :root {
+    --bg: #0b0d13; --panel: #0f1219; --panel-2: #171b26; --line: #2a3040; --grid: rgba(255,255,255,0.06);
+    --text: #e9ebf1; --muted: #8a91a3; --faint: #5b6276; --amber: #ff7a1a; --pos: #26c6a6; --neg: #f23f5d; --accent: #8b7bff;
+    --liq-long: #ff3d8b; --liq-short: #3de0ff; --oi: #ffb84d;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 56px; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.6 Geist, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  a { color: var(--accent); } a:hover { color: var(--text); }
+  .top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--line); font-size: 13px; }
+  .top b { font-weight: 800; letter-spacing: .3px; } .top .sp { flex: 1; } .top a { color: var(--muted); text-decoration: none; } .top a:hover { color: var(--text); }
+  .layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 32px; max-width: 1120px; margin: 0 auto; padding: 24px 16px 80px; }
+  nav.toc { position: sticky; top: 64px; align-self: start; font-size: 13px; }
+  nav.toc ol { list-style: none; margin: 0; padding: 0; counter-reset: s; } nav.toc li { counter-increment: s; }
+  nav.toc a { display: block; padding: 4px 8px; border-radius: 6px; color: var(--muted); text-decoration: none; }
+  nav.toc a::before { content: counter(s) ". "; color: var(--faint); } nav.toc a:hover { background: var(--panel-2); color: var(--text); }
+  main { min-width: 0; }
+  h1 { font-size: 30px; line-height: 1.2; margin: 0 0 8px; } h2 { font-size: 21px; margin: 48px 0 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+  h3 { font-size: 16px; margin: 22px 0 8px; }
+  .lede { color: var(--muted); font-size: 16px; margin: 0 0 18px; max-width: 68ch; }
+  p, li { max-width: 72ch; } .mut { color: var(--muted); } .u { color: var(--pos); } .d { color: var(--neg); } .w { color: var(--amber); }
+  .qs { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 18px 0; }
+  .q { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  .q .n { font-size: 26px; } .q b { display: block; margin: 4px 0; }
+  .note { background: color-mix(in srgb, var(--amber) 10%, var(--panel)); border: 1px solid color-mix(in srgb, var(--amber) 40%, var(--line)); border-radius: 10px; padding: 10px 14px; font-size: 14px; }
+  .rule { background: var(--panel); border: 1px solid var(--accent); border-radius: 12px; padding: 16px 18px; font-size: 18px; font-weight: 700; text-align: center; margin: 16px 0; }
+  .rule small { display: block; font-size: 14px; font-weight: 400; color: var(--muted); margin-top: 4px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; margin: 10px 0; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+  th { color: var(--faint); font-weight: 500; font-size: 12.5px; }
+  .tw { overflow-x: auto; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 5px; font-weight: 800; font-size: 12.5px; white-space: nowrap; color: #000; }
+  .tag.up { background: var(--pos); } .tag.down { background: var(--neg); color: #fff; } .tag.warn { background: var(--amber); } .tag.mut { background: var(--panel-2); color: var(--muted); }
+  .quad { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 14px 0; }
+  @media (max-width: 560px) { .quad { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .card svg { display: block; width: 100%; height: 90px; margin: 6px 0; }
+  .card .why { font-size: 13.5px; color: var(--muted); margin: 4px 0 0; }
+  .legend { font-size: 12.5px; color: var(--muted); } .legend i { display: inline-block; width: 18px; height: 3px; border-radius: 2px; vertical-align: middle; margin: 0 4px 0 10px; }
+  /* the panel picture */
+  .mock { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; font-size: 12.5px; max-width: 460px; position: relative; }
+  .mock .hd { display: flex; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--panel-2); border-radius: 10px 10px 0 0; }
+  .mock .vd { padding: 8px 10px; border-bottom: 1px solid var(--grid); }
+  .mock .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--grid); }
+  .mock .tile { background: var(--panel); padding: 5px 10px; } .mock .tile .k { color: var(--faint); font-size: 11px; display: block; } .mock .tile .v { font-weight: 700; }
+  .mock ul { list-style: none; margin: 0; padding: 6px 10px; } .mock ul li { padding: 0; } .mock li { max-width: none; }
+  .mock .vd, .mock .tiles, .mock .wl, .mock .hw { position: relative; } .mock .hw { padding: 6px 10px; color: var(--accent); border-top: 1px solid var(--grid); }
+  .mock .pin { left: -12px; top: 8px; }
+  .pin { position: absolute; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff; font: 800 12px/22px Geist, sans-serif; text-align: center; box-shadow: 0 0 0 3px var(--bg); }
+  .anat { display: grid; grid-template-columns: minmax(0, 460px) minmax(0, 1fr); gap: 20px; align-items: start; }
+  .anat ol { margin: 0; padding-left: 0; list-style: none; } .anat li { margin-bottom: 10px; padding-left: 32px; position: relative; }
+  .anat li .pin { left: 0; top: 2px; position: absolute; }
+  .steps { counter-reset: st; list-style: none; padding: 0; } .steps li { counter-increment: st; position: relative; padding: 8px 0 8px 44px; border-bottom: 1px solid var(--grid); }
+  .steps li::before { content: counter(st); position: absolute; left: 0; top: 8px; width: 30px; height: 30px; border-radius: 50%; background: var(--panel-2); border: 1px solid var(--line); text-align: center; line-height: 28px; font-weight: 800; color: var(--amber); }
+  .ex { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin: 12px 0; }
+  .ex h3 { margin-top: 0; } .ex .row { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13.5px; margin: 6px 0; }
+  .ex .row span { background: var(--panel-2); border-radius: 6px; padding: 2px 8px; }
+  .check { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; }
+  .check label { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; border-bottom: 1px solid var(--grid); cursor: pointer; }
+  .check input { accent-color: var(--pos); width: 18px; height: 18px; margin-top: 3px; flex: none; }
+  .score { margin-top: 10px; font-weight: 700; } .score .mut { font-weight: 400; }
+  .dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; vertical-align: middle; margin-right: 4px; }
+  .dia { display: inline-block; width: 10px; height: 10px; transform: rotate(45deg); vertical-align: middle; margin: 0 6px 0 2px; }
+  footer { margin-top: 48px; color: var(--faint); font-size: 13px; }
+  .top b, .top a { white-space: nowrap; }
+  @media (max-width: 560px) { .top .hide-sm { display: none; } }
+  @media (max-width: 860px) { .layout { grid-template-columns: 1fr; } nav.toc { display: none; } .anat { grid-template-columns: 1fr; } h1 { font-size: 25px; } }
+</style>
+</head>
+<body>
+<div class="top"><b>📖 Crowd panel guide</b><span class="sp"></span><a href="/heatmap">← Back to the heatmap</a><a href="/terminal" class="hide-sm">Terminal</a></div>
+<div class="layout">
+<nav class="toc" aria-label="Contents"><ol>
+  <li><a href="#what">What it answers</a></li>
+  <li><a href="#words">Words to know</a></li>
+  <li><a href="#rule">The one rule</a></li>
+  <li><a href="#badges">All the badges</a></li>
+  <li><a href="#panel">The panel, part by part</a></li>
+  <li><a href="#tiles">The six tiles</a></li>
+  <li><a href="#warnings">The warning list</a></li>
+  <li><a href="#steps">Step by step</a></li>
+  <li><a href="#chart">With the chart</a></li>
+  <li><a href="#examples">Examples</a></li>
+  <li><a href="#checklist">Checklist</a></li>
+  <li><a href="#mistakes">Common mistakes</a></li>
+  <li><a href="#limits">Honest limits</a></li>
+</ol></nav>
+<main>
+<h1>How to read the Crowd panel</h1>
+<p class="lede">The <b>Crowd</b> button on the heatmap opens a panel that reads Binance's public numbers about all
+traders: how many positions are open, who is long, who is short, and who is paying whom. This guide explains it in
+plain words, with pictures and examples.</p>
+<div class="note">It shows what traders <b>did</b>, not what the price <b>will</b> do. Use it together with the zones
+and diamonds on the chart. Read-only. <b>Not advice.</b></div>
+
+<h2 id="what">1. What the panel answers</h2>
+<div class="qs">
+  <div class="q"><span class="n">🔍</span><b>Is this move REAL or FAKE?</b><span class="mut">Is new money pushing the price, or are people just leaving?</span></div>
+  <div class="q"><span class="n">👥</span><b>Who is crowded?</b><span class="mut">Are too many traders on one side (long or short)?</span></div>
+  <div class="q"><span class="n">🐋</span><b>Where is the big money?</b><span class="mut">Do the biggest traders agree with the small ones?</span></div>
+</div>
+
+<h2 id="words">2. Words to know</h2>
+<div class="tw"><table>
+  <tr><th>Word</th><th>Simple meaning</th></tr>
+  <tr><td><b class="u">Long</b></td><td>A bet that the price goes <b>up</b>.</td></tr>
+  <tr><td><b class="d">Short</b></td><td>A bet that the price goes <b>down</b>.</td></tr>
+  <tr><td><b style="color:var(--oi)">Open interest (OI)</b></td><td>How many futures contracts are <b>open right now</b>. Every contract has one long and one short.</td></tr>
+  <tr><td><b>Taker</b></td><td>Someone who uses a <b>market order</b>: they are in a hurry.</td></tr>
+  <tr><td><b>Crowd</b></td><td><b>All</b> Binance accounts: mostly small traders.</td></tr>
+  <tr><td><b>Top traders</b></td><td>The <b>biggest</b> Binance accounts (by size).</td></tr>
+  <tr><td><b>Funding</b></td><td>A small fee every few hours. Positive: <b>longs pay shorts</b>. Negative: <b>shorts pay longs</b>.</td></tr>
+  <tr><td><b>Liquidation</b></td><td>Binance <b>force-closes</b> a trader who ran out of margin. These are the <span class="dia" style="background:var(--liq-long)"></span>pink and <span class="dia" style="background:var(--liq-short)"></span>cyan diamonds on the chart.</td></tr>
+</table></div>
+
+<h2 id="rule">3. The one rule you must know</h2>
+<p>Open interest goes <b class="u">UP</b> when positions <b>OPEN</b>, and <b class="d">DOWN</b> when positions <b>CLOSE</b>.
+So look at the <b>price</b> and the <b style="color:var(--oi)">open interest</b> together:</p>
+<div class="rule">Open interest WITH the price = REAL.<br>Open interest AGAINST the price = FAKE.
+  <small>When a move comes only from people leaving, it stops when they are all out. Nobody new is pushing.</small></div>
+<p class="legend">In the pictures: <i style="background:var(--text)"></i>price <i style="background:var(--oi)"></i>open interest</p>
+<div class="quad" id="quad"></div>
+
+<h2 id="badges">4. All the badges</h2>
+<p>The coloured word at the top of the panel is its verdict.</p>
+<div class="tw"><table>
+  <tr><th>Badge</th><th>Meaning</th><th>What it suggests</th></tr>
+  <tr><td><span class="tag up">REAL UP</span></td><td>Price up + OI up: new longs.</td><td>The rise has fuel.</td></tr>
+  <tr><td><span class="tag down">REAL DOWN</span></td><td>Price down + OI up: new shorts.</td><td>The fall has fuel.</td></tr>
+  <tr><td><span class="tag warn">FAKE UP?</span></td><td>Price up + OI down: shorts leaving.</td><td>Don't chase it; it may fade.</td></tr>
+  <tr><td><span class="tag warn">FAKE DOWN?</span></td><td>Price down + OI down: longs leaving.</td><td>Selling may dry up; it may bounce.</td></tr>
+  <tr><td><span class="tag warn">FAKE BREAKOUT?</span></td><td>A new <b>high</b> but OI falling.</td><td>No new money behind it: it often fails.</td></tr>
+  <tr><td><span class="tag warn">FAKE BREAKDOWN?</span></td><td>A new <b>low</b> but OI falling.</td><td>No new money behind it: it often fails.</td></tr>
+  <tr><td><span class="tag warn">LOADING</span></td><td>Price flat + OI up.</td><td>Both sides are adding. A big move is coming; wait to see which way.</td></tr>
+  <tr><td><span class="tag warn">LONG TRAP RISK</span></td><td>Too many longs, and the big money / funding is against them.</td><td>If the price slips, longs get squeezed <b>down</b>.</td></tr>
+  <tr><td><span class="tag warn">SHORT SQUEEZE RISK</span></td><td>Too many shorts, and the big money / funding is against them.</td><td>If the price pushes up, shorts get squeezed <b>up</b>.</td></tr>
+  <tr><td><span class="tag mut">WEAK</span></td><td>The price moved, OI did not.</td><td>No new positions behind it: less reliable.</td></tr>
+  <tr><td><span class="tag mut">QUIET</span></td><td>Both are inside their normal noise.</td><td>Nothing to read. Wait.</td></tr>
+</table></div>
+<p class="mut">A move only <b>counts</b> when it is bigger than about ¾ of the coin's normal move for that time. So a calm
+coin and a wild coin are judged fairly. The panel says the exact limits in its first line.</p>
+
+<h2 id="panel">5. The panel, part by part</h2>
+<div class="anat">
+  <div class="mock" aria-label="A picture of the Crowd panel">
+    <div class="hd"><b>Crowd positioning</b><span class="mut">BTC · 1h · last 6 h</span></div>
+    <div class="vd"><span class="pin">1</span><span class="tag warn">FAKE UP?</span> <b>Shorts are closing, not new buyers</b>
+      <div style="margin-top:4px">price +2.85% but open interest −2.18%: the rise comes from shorts buying back…</div>
+      <div class="mut">👀 Real only if OI turns up (new longs join).</div></div>
+    <div class="tiles"><span class="pin">2</span>
+      <div class="tile"><span class="k">Price</span><span class="v u">+2.85%</span></div>
+      <div class="tile"><span class="k">Open interest</span><span class="v d">−2.18%</span> <span class="mut">CLOSING</span></div>
+      <div class="tile"><span class="k">Crowd: all accounts long</span><span class="v w">72%</span></div>
+      <div class="tile"><span class="k">Top traders long</span><span class="v">62%</span> <span class="mut">−9.4 pts</span></div>
+      <div class="tile"><span class="k">Taker buy ÷ sell</span><span class="v">1.01</span></div>
+      <div class="tile"><span class="k">Funding</span><span class="v">+0.0002%</span></div>
+    </div>
+    <div class="wl"><span class="pin">3</span><ul><li><span class="w">⚠</span> The crowd is shorting the rally…</li><li><span class="mut">·</span> Top traders 62% vs the crowd 72%: close</li></ul></div>
+    <div class="hw"><span class="pin">4</span>▸ How to read this (and spot a fake move)</div>
+  </div>
+  <ol>
+    <li><span class="pin">1</span><b>The verdict.</b> One coloured word, one sentence explaining it, and 👀 what to watch next. Read this first.</li>
+    <li><span class="pin">2</span><b>The six tiles.</b> The numbers behind the verdict, each with a small trend line (<a href="#tiles">section 6</a>).</li>
+    <li><span class="pin">3</span><b>The warning list.</b> ✓ supports the move, ⚠ is a warning, · is just information (<a href="#warnings">section 7</a>).</li>
+    <li><span class="pin">4</span><b>How to read this.</b> A short version of this guide, inside the panel.</li>
+  </ol>
+</div>
+<p class="mut">Panel buttons: ▴ shows only the verdict · ✕ closes it (the Crowd button opens it again) · ⤡ drag to
+resize · drag the title bar to move it anywhere · double-click the title bar to put it back. It follows the chart's
+timeframe (1m uses the 5m data) and updates every 30 seconds.</p>
+
+<h2 id="tiles">6. The six tiles</h2>
+<div class="tw"><table>
+  <tr><th>Tile</th><th>Look for</th><th class="u">Good sign</th><th class="w">Warning sign</th></tr>
+  <tr><td><b>Price</b></td><td>How far it moved in the window.</td><td>—</td><td>—</td></tr>
+  <tr><td><b>Open interest</b></td><td>Does it move the same way as the price?</td><td>Rising with your direction ("positions OPENING")</td><td>Falling while the price moves ("positions CLOSING")</td></tr>
+  <tr><td><b>Crowd: all accounts long</b></td><td>Is one side packed?</td><td>45–65%</td><td><b>70%+</b> (too many longs) or <b>40%−</b> (too many shorts)</td></tr>
+  <tr><td><b>Top traders long</b></td><td>Do they agree with the crowd?</td><td>Within 10 points</td><td><b>10+ points apart</b>: the big money disagrees</td></tr>
+  <tr><td><b>Taker buy ÷ sell</b></td><td>Who is in a hurry?</td><td>Above <b>1.05</b> = buyers, below <b>0.95</b> = sellers, <b>with</b> the price</td><td>Against the price (absorption)</td></tr>
+  <tr><td><b>Funding</b></td><td>Is one side paying a lot?</td><td>About <b>+0.01%</b> (normal)</td><td><b>+0.03%+</b> = crowded longs · <b>negative</b> = crowded shorts</td></tr>
+</table></div>
+<div class="note">Small traders are long most of the time: <b>60–70% long is normal on BTC</b>. Only 70%+ counts as
+crowded. A <b>falling OI line under a rising price line</b> is the "fake up" picture.</div>
+
+<h2 id="warnings">7. The warning list</h2>
+<div class="tw"><table>
+  <tr><th>Warning</th><th>Simple meaning</th></tr>
+  <tr><td><b>Absorption</b></td><td>Market orders <b>sell</b>, but the price goes <b>up</b> (or the opposite). A big player is soaking them up with limit orders. Usually that big player wins.</td></tr>
+  <tr><td><b>Crowd buying the dip</b></td><td>The price falls and <b>more</b> small traders go long. The fall often continues against them.</td></tr>
+  <tr><td><b>Crowd shorting the rally</b></td><td>The price rises and small traders go short. The rise often continues against them.</td></tr>
+  <tr><td><b>Big money vs crowd</b></td><td>Top traders lean the <b>other way</b> by 10+ points. The crowd's side usually gets squeezed.</td></tr>
+  <tr><td><b>Crowded + funding extreme</b></td><td>That side is the <b>fuel</b> for the next squeeze (a chain of liquidations).</td></tr>
+  <tr><td><span class="u">✓</span> <b>New high / low WITH OI rising</b></td><td>A <b>real</b> breakout: new money joined.</td></tr>
+</table></div>
+
+<h2 id="steps">8. Step by step: how to read it</h2>
+<ol class="steps">
+  <li><b>Start BIG.</b> Click <b>4h</b>, then <b>1h</b>. Who was in control over the last day?</li>
+  <li><b>Then SMALL.</b> Click <b>15m</b>, then <b>5m</b>. Is the push right now real?</li>
+  <li><b>Read the badge.</b> REAL or FAKE? With you or against you?</li>
+  <li><b>Check the tiles.</b> Is a side crowded? Do the top traders agree? Is funding extreme?</li>
+  <li><b>Read the ⚠ list.</b> Any absorption, dip buying or rally shorting?</li>
+  <li><b>Look at the chart.</b> Is the price at a green <b>support</b> or a red <b>resistance</b> zone? Are diamonds appearing (squeezes) or stopping?</li>
+</ol>
+
+<h2 id="chart">9. Use it with the rest of the chart</h2>
+<p class="mut">Chart reminder: <span class="dot" style="background:var(--pos)"></span>green circle = big market buy ·
+<span class="dot" style="background:var(--neg)"></span>red circle = big market sell ·
+<span class="dia" style="background:var(--liq-long)"></span>pink diamond = longs liquidated ·
+<span class="dia" style="background:var(--liq-short)"></span>cyan diamond = shorts liquidated.</p>
+<div class="tw"><table>
+  <tr><th>What you see</th><th>What it suggests</th></tr>
+  <tr><td><span class="tag warn">FAKE DOWN?</span> into a <b class="u">green support</b> zone, and the pink diamonds <b>stop</b></td><td>Sellers are tired. Bounces often start here.</td></tr>
+  <tr><td><span class="tag warn">FAKE UP?</span> into a <b class="d">red resistance</b> zone</td><td>Don't chase. Only shorts are leaving.</td></tr>
+  <tr><td><span class="tag down">REAL DOWN</span> pushing into a <b class="u">support</b></td><td>The support is more likely to <b>break</b>. A long plan there is riskier.</td></tr>
+  <tr><td><span class="tag up">REAL UP</span> breaking a <b class="d">resistance</b>, with cyan diamonds</td><td>A real breakout, helped by a short squeeze.</td></tr>
+  <tr><td><span class="tag warn">LOADING</span> at a zone</td><td>Wait. The break will be strong, either way.</td></tr>
+  <tr><td>A <b>Levels plan</b> (Entry button) that <b>agrees</b> with the badge</td><td>Stronger. If they <b>disagree</b>, be careful or skip.</td></tr>
+</table></div>
+
+<h2 id="examples">10. Examples</h2>
+<div class="ex">
+  <h3>A · A real live case: BTC, 21 Nov 2026</h3>
+  <div class="row"><span><b>4h</b> <span class="tag warn">FAKE DOWN?</span> price <b class="d">−6.3%</b>, OI <b class="d">−3.4%</b></span></div>
+  <div class="row"><span><b>1h</b> <span class="tag warn">FAKE UP?</span> price <b class="u">+2.9%</b>, OI <b class="d">−2.2%</b></span></div>
+  <div class="row"><span><b>15m / 5m</b> <span class="tag mut">QUIET</span> / <span class="tag mut">WEAK</span></span></div>
+  <p><b>Reading:</b> the big drop was <b>longs leaving</b> (not new shorts). The bounce after it was <b>shorts
+  leaving</b> (not new buyers). Money is going <b>out</b> both ways; nobody new is betting yet.</p>
+  <p class="mut"><b>Watch:</b> open interest starting to rise again. With the price going up → REAL UP. With the price going down → REAL DOWN.</p>
+</div>
+<div class="ex">
+  <h3>B · A real breakout</h3>
+  <div class="row"><span>new high</span><span>OI <b class="u">+3%</b></span><span>taker <b class="u">1.20</b></span><span>funding normal</span><span>top 65% vs crowd 60%</span></div>
+  <p>→ <span class="tag up">REAL UP</span> and <span class="u">✓</span> "a breakout with new positions behind it". Everything agrees.</p>
+</div>
+<div class="ex">
+  <h3>C · A fake breakout</h3>
+  <div class="row"><span>new high</span><span>OI <b class="d">−2%</b></span><span>taker 1.00</span></div>
+  <p>→ <span class="tag warn">FAKE BREAKOUT?</span> The new high comes from shorts closing. It often falls back under the old high.</p>
+</div>
+<div class="ex">
+  <h3>D · A long trap</h3>
+  <div class="row"><span>price flat</span><span>crowd <b class="w">76% long</b></span><span>top traders 60% (16 pts less)</span><span>funding <b class="w">+0.04%</b></span></div>
+  <p>→ <span class="tag warn">LONG TRAP RISK</span> Too many longs, and the big money is not with them. A small drop can start a chain of long liquidations (many pink diamonds).</p>
+</div>
+<div class="ex">
+  <h3>E · A short squeeze</h3>
+  <div class="row"><span>price flat or falling</span><span>crowd <b class="w">38% long</b></span><span>top traders 55%</span><span>funding <b class="w">−0.02%</b></span></div>
+  <p>→ <span class="tag warn">SHORT SQUEEZE RISK</span> A push up can liquidate shorts (many cyan diamonds), which pushes the price up faster.</p>
+</div>
+
+<h2 id="checklist">11. Quick checklist before a trade</h2>
+<p class="mut">Tick what is true for the trade you are thinking about. Nothing is saved or sent.</p>
+<div class="check" id="check">
+  <label><input type="checkbox"> The badge is <b>REAL in my direction</b> (or FAKE <i>against</i> the side I'm fading: FAKE DOWN? at a support for a long).</label>
+  <label><input type="checkbox"> <b>Open interest is rising</b> with my direction.</label>
+  <label><input type="checkbox"> I am <b>not</b> joining an overcrowded side.</label>
+  <label><input type="checkbox"> The <b>top traders</b> are on my side (or close to the crowd).</label>
+  <label><input type="checkbox"> <b>Funding</b> is not extreme on my side.</label>
+  <label><input type="checkbox"> The <b>bigger timeframe</b> (1h / 4h) agrees with the smaller one (5m / 15m).</label>
+  <div class="score" id="score" aria-live="polite"></div>
+</div>
+
+<h2 id="mistakes">12. Common mistakes</h2>
+<ul>
+  <li><b>Reading one timeframe only.</b> A 5m REAL UP inside a 4h REAL DOWN is often just a small bounce.</li>
+  <li><b>Treating "crowded long" as a sell signal by itself.</b> Crowds can stay crowded for a long time. Wait for the price to move against them.</li>
+  <li><b>Trusting QUIET or WEAK.</b> They mean "no information", not "safe".</li>
+  <li><b>Forgetting the "?"</b> FAKE UP? means <i>likely to fade</i>, not <i>will reverse</i>.</li>
+  <li><b>Using it alone.</b> Always check the zones, the diamonds and your stop.</li>
+</ul>
+
+<h2 id="limits">13. Honest limits</h2>
+<ul>
+  <li><b>Binance futures only.</b> Other exchanges are not included.</li>
+  <li>The numbers are <b>a few minutes behind</b> (Binance publishes them per period).</li>
+  <li>New coins have little history, so the panel may say <span class="tag mut">NO DATA</span>.</li>
+  <li>It tells you what the crowd <b>did</b>. Nobody can tell you what the price will do.</li>
+  <li>It never places an order. <b>Not advice.</b></li>
+</ul>
+<footer>The rules live in <code>arbbot/positioning.py</code> (thresholds at the top of the file); the panel in
+<code>web/heatmap.html</code>; this page as text in <code>docs/CROWD-PANEL-GUIDE.md</code>.</footer>
+</main>
+</div>
+<script>
+// The four price / open interest pictures (section 3): a price line and an OI line, up or down.
+(() => {
+  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const line = (dir, wob, color, y0) => {
+    const pts = Array.from({ length: 13 }, (_, i) => {
+      const t = i / 12, y = y0 - dir * 46 * t + Math.sin(i * 1.7 + wob) * 4;
+      return `${(8 + t * 224).toFixed(1)},${y.toFixed(1)}`;
+    }).join(" ");
+    return `<polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`;
+  };
+  const Q = [
+    [1, 1, "up", "REAL UP", "Price ⬆ · OI ⬆", "New buyers opened longs. The rise has fuel."],
+    [1, -1, "warn", "FAKE UP?", "Price ⬆ · OI ⬇", "Shorts closed (bought back). No new buyers: it may fade."],
+    [-1, 1, "down", "REAL DOWN", "Price ⬇ · OI ⬆", "New sellers opened shorts. The fall has fuel."],
+    [-1, -1, "warn", "FAKE DOWN?", "Price ⬇ · OI ⬇", "Longs closed (sold out). No new sellers: it may bounce."],
+  ];
+  document.getElementById("quad").innerHTML = Q.map(([p, o, tone, tag, sub, why]) =>
+    `<div class="card"><span class="tag ${tone}">${tag}</span> <b>${sub}</b>
+      <svg viewBox="0 0 240 90" role="img" aria-label="${sub}">${line(p, 0, css("--text"), p > 0 ? 62 : 22)}${line(o, 2, css("--oi"), o > 0 ? 74 : 34)}</svg>
+      <p class="why">${why}</p></div>`).join("");
+})();
+// the checklist's score (section 11): nothing is stored
+(() => {
+  const box = document.getElementById("check"), out = document.getElementById("score");
+  const show = () => {
+    const n = box.querySelectorAll("input:checked").length;
+    out.innerHTML = n >= 5 ? `<span class="u">${n} / 6: the crowd picture supports the trade.</span> <span class="mut">Still check your stop and the zones.</span>`
+      : n >= 3 ? `<span class="w">${n} / 6: mixed. Waiting is often better.</span>`
+      : `<span class="d">${n} / 6: the crowd picture is against the trade.</span>`;
+  };
+  box.addEventListener("change", show); show();
+})();
+</script>
+</body>
+</html>

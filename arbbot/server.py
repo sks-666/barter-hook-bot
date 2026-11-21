@@ -196,6 +196,7 @@ class Dashboard:
         app.router.add_get("/terminal/", self.terminal)
         app.router.add_get("/heatmap", self.heatmap_page)  # the liquidity heatmap (web/heatmap.html, arbbot/heatmap.py)
         app.router.add_get("/heatmap/", self.heatmap_page)
+        app.router.add_get("/heatmap/guide", self.crowd_guide)   # how to read the Crowd panel (web/crowd-guide.html)
         app.router.add_get("/trading", self.trading)       # the Freqtrade trading bot (web/freqtrade.html, freqkit/)
         app.router.add_get("/trading/", self.trading)
         if self.freq is not None:                           # /api/freqtrade/*: reads open, writes need the token
@@ -750,6 +751,11 @@ class Dashboard:
         """The liquidity heatmap. Its one control is the Levels panel's Entry button, which opens the same trade
         ticket as the terminal's Trade button (POST /api/signal-trader with the control token, asks first)."""
         html = (self.web_dir / "heatmap.html").read_text(encoding="utf-8").replace("__TOKEN__", self.token)
+        return web.Response(text=html, content_type="text/html", headers={"Cache-Control": "no-store"})
+
+    async def crowd_guide(self, request: web.Request) -> web.Response:
+        """A plain-words guide to the heatmap's Crowd panel (static; the same text is docs/CROWD-PANEL-GUIDE.md)."""
+        html = (self.web_dir / "crowd-guide.html").read_text(encoding="utf-8")
         return web.Response(text=html, content_type="text/html", headers={"Cache-Control": "no-store"})
 
     async def snapshot(self, request: web.Request) -> web.Response:

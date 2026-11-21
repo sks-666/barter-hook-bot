@@ -810,6 +810,9 @@ timeframe (1m uses the 5m totals) and judges the move over the last **6 periods*
   the verdict, ✕ closes it (the Crowd button opens it again).
 * Binance futures only, a few minutes behind. It says what the crowd **did**, not what the price will do. Read-only,
   not advice.
+* **The easy guide:** the panel's **📖 Guide** opens `/heatmap/guide` (`web/crowd-guide.html`: words to know, the one
+  rule with pictures, every badge, tile and warning, a step-by-step routine, five worked examples and a tick-box
+  checklist). The same text is in [docs/CROWD-PANEL-GUIDE.md](docs/CROWD-PANEL-GUIDE.md).
 
 **Support & resistance levels (the heatmap's Levels button, `arbbot/levels.py`)**
 

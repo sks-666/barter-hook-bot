@@ -145,6 +145,7 @@
   .lvp .hd, .crp .hd { cursor: grab; touch-action: none; user-select: none; }
   .lvp.drag, .crp.drag { box-shadow: 0 8px 28px rgba(0,0,0,.55); } .lvp.drag .hd, .crp.drag .hd { cursor: grabbing; }
   .lvp .hd button, .crp .hd button { cursor: pointer; }
+  .crp .cr-guide { font-size: 11px; color: var(--accent); white-space: nowrap; } .crp .cr-guide:hover { color: var(--text); }
   .crp .cr-rs { cursor: nesw-resize; user-select: none; touch-action: none; color: var(--muted); padding: 0 2px; font-size: 14px; line-height: 1; }
   .crp .cr-rs:hover { color: var(--text); }
   .crp.min .tiles, .crp.min ul, .crp.min details, .crp.min .note, .crp.min .vd p { display: none; }
@@ -609,7 +610,8 @@ function renderCrowd() {
   el.classList.toggle("min", OPT.crMin);
   const d = CR.d && CR.key === H.sym + "|" + H.iv ? CR.d : null;
   const head = `<div class="hd" title="Drag this bar to move the panel anywhere on the chart · double-click it: back to its place"><b>Crowd positioning</b><span class="m" title="Binance's ${d ? d.period : ""} totals; the move is judged over the last ${d ? esc(d.window_label || "") : ""}">${d ? `${esc(d.symbol.replace(/USDT$/, ""))} · ${d.period} · last ${esc(d.window_label || "")}` : CR.err ? `<span class="d">${esc(CR.err)}</span>` : "reading…"}</span>` +
-    `<span class="sp"></span><button type="button" data-cr-min title="${OPT.crMin ? "Show the details" : "Show only the verdict"}">${OPT.crMin ? "▾" : "▴"}</button>` +
+    `<span class="sp"></span><a href="/heatmap/guide" target="_blank" rel="noopener" class="cr-guide" title="The full guide: how to read this panel, with pictures and examples (opens a new tab)">📖 Guide</a>` +
+    `<button type="button" data-cr-min title="${OPT.crMin ? "Show the details" : "Show only the verdict"}">${OPT.crMin ? "▾" : "▴"}</button>` +
     `<button type="button" data-cr-x title="Close (the Crowd button opens it again)">✕</button>` +
     `<span class="cr-rs" data-cr-rs title="Drag to resize the panel (left / down: bigger). Double-click: the default size" aria-hidden="true">⤡</span></div>`;
   if (!d || !d.verdict) { el.innerHTML = head; return; }
@@ -644,7 +646,8 @@ function renderCrowd() {
     <p><b>Taker buy ÷ sell</b> = market buys vs market sells (the chart's circles, totalled). Above 1 buyers are in a hurry, below 1 sellers. <b>Against the price</b> (sellers hitting it but it rises) = a big player absorbing them with limit orders.</p>
     <p><b>Crowd</b> (all accounts, mostly small traders) and <b>top traders</b> (the biggest accounts, by size). Small traders are long most of the time (60–70% is normal on BTC). <b>Crowded</b> = 70%+ long or 40%− long. When the big money leans the other way (10+ pts apart), the crowd is usually the side that gets squeezed.</p>
     <p><b>Funding</b>: positive = longs pay shorts, negative = shorts pay longs; ≈ +0.01% is normal. High (+0.03%+) = crowded long, negative = crowded short. A crowded side + a move against it = liquidations (the diamonds) that speed it up.</p>
-    <p><b>Use it with the chart</b>: a long plan at a support is weaker when REAL DOWN flow (new shorts) is driving into it; FAKE DOWN into a support (longs giving up, OI falling, pink diamonds) is where bounces often start. None of this predicts the price: it shows what the crowd did.</p></details>`;
+    <p><b>Use it with the chart</b>: a long plan at a support is weaker when REAL DOWN flow (new shorts) is driving into it; FAKE DOWN into a support (longs giving up, OI falling, pink diamonds) is where bounces often start. None of this predicts the price: it shows what the crowd did.</p>
+    <p><a href="/heatmap/guide" target="_blank" rel="noopener">📖 Open the full guide</a>: every badge, tile and warning, a step-by-step routine, five worked examples and a checklist.</p></details>`;
   el.innerHTML = head +
     `<div class="vd"><span class="tag ${v.tone}">${esc(v.tag)}</span><span class="t">${esc(v.title)}</span><p>${esc(v.why)}</p>${v.watch ? `<p class="wt">👀 ${esc(v.watch)}</p>` : ""}</div>` +
     `<div class="tiles">${tiles}</div><ul>${checks}</ul>${help}<div class="note">${esc(d.note || "")}</div>`;
