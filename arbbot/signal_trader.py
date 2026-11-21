@@ -410,7 +410,7 @@ class SignalTrader:
             elif str(p["order_id"]) not in ids:
                 del self.s["pending"][sym]
                 log.info("signal trader: the limit entry on %s is gone without a fill", sym)
-            elif now_ms >= p["expires_ms"]:
+            elif p.get("expires_ms") is not None and now_ms >= p["expires_ms"]:     # None: waits until filled
                 await self._cancel(p["order_id"])
                 del self.s["pending"][sym]
                 log.info("signal trader: the limit entry on %s did not fill in time; cancelled", sym)
@@ -557,7 +557,8 @@ class SignalTrader:
     @staticmethod
     def _plan(plan: dict, long: bool) -> dict:
         """Your own levels from the trade ticket, checked: {type: market|limit, entry, stop, tp1 (or none), tp2,
-        size_usd (or none: the setting), leverage (or none: the setting), wait_s (a limit entry's life)}."""
+        size_usd (or none: the setting), leverage (or none: the setting), wait_s (a limit entry's life), no_expiry
+        (true: the limit is never cancelled by time; it stays until it fills or you cancel it on Binance)}."""
         if not isinstance(plan, dict):
             raise ValueError("the trade ticket must be an object")
         num = lambda k, need=True: SignalTrader._num(plan.get(k), k, need)     # noqa: E731
@@ -575,6 +576,12 @@ class SignalTrader:
             raise ValueError(f"the position size must be from ${SIZE_RANGE[0]:g}")
         wait = plan.get("wait_s")
         out["wait_s"] = None if wait in (None, "") else _clamp(float(wait), 60, 7 * 86_400)
+        no_exp = plan.get("no_expiry", False)
+        if not isinstance(no_exp, bool):
+            raise ValueError("no_expiry must be true or false")
+        out["no_expiry"] = no_exp
+        if no_exp:
+            out["wait_s"] = None
         e, sl, t1, t2 = out["entry"], out["stop"], out["tp1"], out["tp2"]
         sign = 1 if long else -1                                      # long: stop < entry < TP1 <= TP2
         if e is not None and not (sign * (e - sl) > 0 and sign * (t2 - e) > 0):
@@ -716,9 +723,12 @@ class SignalTrader:
                         f"{f' TP1 {tp1:.6g}' if tp1 else ''} TP2 {target:.6g}")
             await self._place_tp1(sym, self.s["open"][sym])
         elif o.get("status") == "new":
+            forever = bool((plan or {}).get("no_expiry"))
             ttl = (plan or {}).get("wait_s") or self.entry_ttl_s
-            self.s["pending"][sym] = dict(rec, qty=qty, placed_ms=now_ms, expires_ms=now_ms + int(ttl * 1000))
-            self.notify(f"{f'🖐 {self.tag} YOUR' if manual else f'🤖 {self.tag}'} signal {side.upper()} {sym}: limit {entry:.6g} for {ttl / 60:.0f} min "
+            self.s["pending"][sym] = dict(rec, qty=qty, placed_ms=now_ms,
+                                          expires_ms=None if forever else now_ms + int(ttl * 1000))
+            life = "until it fills or you cancel it" if forever else f"for {ttl / 60:.0f} min"
+            self.notify(f"{f'🖐 {self.tag} YOUR' if manual else f'🤖 {self.tag}'} signal {side.upper()} {sym}: limit {entry:.6g} {life} "
                         f"(score {r['score'] * 100:+.0f}, conf {r['confidence']}) stop {stop:.6g} target {target:.6g}")
         else:
             raise ValueError(f"the entry came back {o.get('status')}")

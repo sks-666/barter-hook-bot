@@ -106,6 +106,7 @@
   .tk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin-bottom: 8px; }
   .tk-f { display: grid; gap: 2px; font-size: 11px; color: var(--muted); }
   .tk-f input, .tk-f select { font-size: 13px; color: var(--text); background: var(--bg); border: 1px solid var(--line); padding: 4px 6px; width: 100%; }
+  .tk-f input:disabled { opacity: .45; } .tk-f input[type="checkbox"] { accent-color: var(--pos); cursor: pointer; padding: 0; }
   .tk-f i { font-style: normal; font-size: 10px; }
   .tk-calc { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); margin-bottom: 8px; }
   .tk-calc > div { background: var(--panel-2); padding: 4px 8px; display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
@@ -603,7 +604,8 @@ function tkOpen(tf) {
       ${inp("tk-tp2", TK.lv.tp2, "TP2 (take profit)", "the rest closes")}
       ${inp("tk-size", +size.toFixed(2), "Position size $", "at most $" + a.max_usd)}
       <label class="tk-f"><span>Leverage</span><select id="tk-lev">${Array.from({ length: lv[1] - lv[0] + 1 }, (_, i) => lv[0] + i).map(k => `<option value="${k}"${k === a.leverage ? " selected" : ""}>${k}x</option>`).join("")}</select><i>isolated margin</i></label>
-      ${inp("tk-wait", wait, "Limit waits (min)", "then it is cancelled")}
+      <label class="tk-f"><span>Limit waits (min) <input type="checkbox" id="tk-wait-on" checked title="On: cancelled after these minutes. Off: it stays on Binance until it fills or you cancel it" style="width:auto;vertical-align:middle;margin-left:4px"> <b id="tk-wait-st">on</b></span>` +
+      `<input id="tk-wait" type="number" step="any" min="1" value="${wait}" inputmode="decimal"><i id="tk-wait-hint">then it is cancelled</i></label>
     </div>
     <div id="tk-calc" class="tk-calc"></div>
     <div id="tk-warn" class="tk-warn"></div>
@@ -678,7 +680,8 @@ document.addEventListener("keydown", ev => { if (ev.key === "Escape" && TK.f) tk
 function tkRead() {
   const v = id => { const x = $(id).value.trim(); return x === "" ? null : Number(x); };
   return { type: "limit", entry: v("tk-entry"), stop: v("tk-stop"), tp1: v("tk-tp1"), tp2: v("tk-tp2"), size_usd: v("tk-size"),
-           leverage: Number($("tk-lev").value), wait_s: v("tk-wait") != null ? v("tk-wait") * 60 : null };
+           leverage: Number($("tk-lev").value), no_expiry: !$("tk-wait-on").checked,
+           wait_s: $("tk-wait-on").checked && v("tk-wait") != null ? v("tk-wait") * 60 : null };
 }
 function tkCalc() {
   if (!TK.f || !$("tk-calc")) return;
@@ -688,6 +691,10 @@ function tkCalc() {
   }
   const a = SR.auto, L = TK.long, sg = L ? 1 : -1, now = tkNow(), p = tkRead(), E = p.entry, errs = [], warns = [];
   const fz = SR.d?.fees || { maker: 0.0002, taker: 0.0005 };
+  const wOn = $("tk-wait-on").checked;                              // the limit's time limit: on (minutes) / off (until filled)
+  $("tk-wait").disabled = !wOn; $("tk-wait-st").textContent = wOn ? "on" : "off";
+  $("tk-wait-hint").textContent = wOn ? "then it is cancelled" : "no time limit: until filled or you cancel";
+  if (wOn && !(p.wait_s >= 60)) errs.push("Give the limit's wait (at least 1 min), or switch the time limit off.");
   $("tk-now").textContent = now ? px(now) : "—";
   const bad = x => x == null || !(x > 0);
   if (bad(E)) errs.push("Give an entry price.");
@@ -720,7 +727,9 @@ function tkCalc() {
     if (now) {
       const off = (E - now) / now * 100;
       if (sg * off > 0.02) warns.push(`Your limit ${L ? "buy is above" : "sell is below"} the price now (${off.toFixed(2)}%): it fills AT ONCE near the price now.`);
-      else warns.push(`Waits for the price to come to ${px(E)} (${off >= 0 ? "+" : ""}${off.toFixed(2)}% from now), at most ${p.wait_s / 60} min, then cancels.`);
+      else warns.push(`Waits for the price to come to ${px(E)} (${off >= 0 ? "+" : ""}${off.toFixed(2)}% from now), ` +
+        (p.no_expiry ? "with NO time limit: it stays on Binance until it fills or you cancel it there (and holds one of the open-trade slots meanwhile)."
+                     : `at most ${p.wait_s / 60} min, then cancels.`));
     }
     if (TK.p.status !== "ok") warns.push("The walk-forward check says NO EDGE: this side's zones did not hold more often than plain levels.");
     for (const fl of TK.p.flags || []) warns.push(fl);

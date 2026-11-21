@@ -180,6 +180,26 @@ class Trader(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((o["side"], o["type"], o["price"], o["sl"], o["tp"]), ("sell", "limit", 103.5, 105.0, 97.0))
         self.assertEqual((rec["status"], rec["source"], rec["type"], rec["tp1"]), ("waiting", "levels", "levels", 99.0))
 
+    async def test_a_limit_with_no_time_limit_waits_until_filled_or_cancelled(self):
+        t = self.make(max_usd=1000)
+        with self.assertRaisesRegex(ValueError, "no_expiry"):
+            await t.take("SOLUSDT", 3600, dict(source="levels", type="limit", entry=99.0, stop=97.0, tp2=104.0,
+                                               no_expiry="yes"), "long")
+        rec = await t.take("SOLUSDT", 3600, dict(source="levels", type="limit", entry=99.0, stop=97.0, tp2=104.0,
+                                                 size_usd=50, wait_s=600, no_expiry=True), "long")
+        p = t.s["pending"]["SOLUSDT"]
+        self.assertIsNone(p["expires_ms"])                       # the minutes are ignored when it is off
+        self.assertEqual(rec["status"], "waiting")
+        await self.ticket.refresh()
+        self.now[0] += 30 * 86_400                               # a month later: still waiting, never cancelled
+        await t.step()
+        self.assertIn("SOLUSDT", t.s["pending"])
+        self.assertEqual(len(self.ticket.orders), 1)
+        self.ticket.orders = []                                  # you cancelled it on Binance: dropped
+        await self.ticket.refresh()
+        await t.step()
+        self.assertNotIn("SOLUSDT", t.s["pending"])
+
     async def test_a_levels_plan_is_limit_only_and_needs_its_side(self):
         t = self.make(max_usd=1000)
         lim = dict(source="levels", type="limit", entry=99.0, stop=97.0, tp2=104.0)
