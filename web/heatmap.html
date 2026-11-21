@@ -110,7 +110,7 @@
   .tk-f i { font-style: normal; font-size: 10px; }
   .tk-calc { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); margin-bottom: 8px; }
   .tk-calc > div { background: var(--panel-2); padding: 4px 8px; display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
-  .tk-calc span { color: var(--muted); } .tk-calc b { text-align: right; } .tk-calc i { font-style: normal; font-weight: 400; color: var(--muted); }
+  .tk-calc b.w { color: var(--amber); } .tk-calc span { color: var(--muted); } .tk-calc b { text-align: right; } .tk-calc i { font-style: normal; font-weight: 400; color: var(--muted); }
   .tk-warn { font-size: 11.5px; line-height: 1.5; margin-bottom: 8px; } .tk-warn .w { color: var(--amber); }
   .tk-btns { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
   .tk-btns button { padding: 6px 12px; border: 1px solid var(--line); color: var(--text); }
@@ -709,7 +709,7 @@ function tkCalc() {
   let html = "";
   if (!errs.length) {
     const pos = Math.min(p.size_usd, a.max_usd), q = pos / E, lev = p.leverage;
-    if (p.size_usd > a.max_usd) warns.push(`Size capped at $${a.max_usd} (the per-order limit).`);
+    const capped = p.size_usd > a.max_usd;                      // the bot's per-order cap (mainnet.sh --real-ticket-max-usd)
     const tiers = SR.brk?.[TK.sym] || [[Infinity, 0.01, 0, 20]], coinMax = tiers[0][3];
     if (lev > coinMax) errs.push(`${TK.sym} allows at most ${coinMax}x leverage.`);
     const [, mmr, cum] = tiers.find(t => pos <= t[0]) || tiers[tiers.length - 1];
@@ -741,14 +741,19 @@ function tkCalc() {
       row("Loss at stop", `−$${risk.toFixed(2)} <i>incl. $${feeLoss.toFixed(2)} fees</i>`, "dn") +
       (p.tp1 != null ? row("TP1 (half)", `${px(p.tp1)} <i>${pc(p.tp1)} · +$${win1.toFixed(2)} net</i>`, "up") : row("TP1", "none", "mut")) +
       row(p.tp1 != null ? "TP2 (rest)" : "TP2 (all)", `${px(p.tp2)} <i>${pc(p.tp2)} · +$${win2.toFixed(2)} net</i>`, "up") +
-      row("Win at both targets", `+$${both.toFixed(2)} <i>${(both / risk).toFixed(2)} × the loss, after fees</i>`, "up") +
-      row("Position", `$${pos.toFixed(2)} <i>${(q).toPrecision(4)} ${esc(TK.sym.replace(/USDT$/, ""))}</i>`) +
+      row(p.tp1 != null ? "Win at both targets" : "Win at TP2", `+$${both.toFixed(2)} <i>${(both / risk).toFixed(2)} × the loss, after fees</i>`, "up") +
+      row("Position", `$${pos.toFixed(2)} <i>${(q).toPrecision(4)} ${esc(TK.sym.replace(/USDT$/, ""))}${capped ? ` · you typed $${p.size_usd}: capped` : ""}</i>`, capped ? "w" : "") +
       row("Margin", `$${need.toFixed(2)} <i>at ${lev}x${avail != null ? " · " + bal(avail) + " available" : ""}</i>`, avail != null && need > avail ? "dn" : "") +
       row("Liquidation", `${liq > 0 ? px(liq) : "none"} <i>${liq > 0 ? pc(liq) : ""} · ${liqFirst ? "⚠ before the stop" : "after the stop"} · maint. ${(mmr * 100).toFixed(2)}%</i>`, liqFirst ? "dn" : "") +
       row("Fees", `maker ${(fz.maker * 100).toFixed(3)}% entry/TP · taker ${(fz.taker * 100).toFixed(3)}% stop`, "mut");
   }
+  const capNow = SR.auto && p.size_usd > SR.auto.max_usd, sz = $("tk-size");      // over the cap: impossible to miss
+  sz.style.borderColor = capNow ? "var(--amber)" : "";
+  sz.nextElementSibling.innerHTML = capNow ? `<b style="color:var(--amber)">capped at $${SR.auto.max_usd}: the bot's per-order limit</b>` : `at most $${SR.auto?.max_usd}`;
+  if (capNow) warns.unshift(`Position size $${p.size_usd} is over the bot's per-order limit: every figure here (and the order) uses $${SR.auto.max_usd}. ` +
+    `The limit is set when mainnet starts (mainnet.sh --real-ticket-max-usd).`);
   $("tk-calc").innerHTML = html;
-  $("tk-warn").innerHTML = [...errs.map(e => `<div class="dn">✕ ${esc(e)}</div>`), ...warns.map(w => `<div class="${/^(sequence|counter|no edge|only|The walk|Round)/.test(w) ? "w" : ""}">• ${esc(w)}</div>`)].join("");
+  $("tk-warn").innerHTML = [...errs.map(e => `<div class="dn">✕ ${esc(e)}</div>`), ...warns.map(w => `<div class="${/^(sequence|counter|no edge|only|The walk|Round|Position size)/.test(w) ? "w" : ""}">• ${esc(w)}</div>`)].join("");
   const go = $("tk-go");
   go.disabled = errs.length > 0 || TK.sending;
   if (!TK.sending) go.textContent = errs.length ? "Fix the levels first" :
