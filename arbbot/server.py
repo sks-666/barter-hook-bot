@@ -532,6 +532,15 @@ class Dashboard:
             except Exception as e:                # Binance unreachable: the page says it
                 return web.json_response({"error": f"{type(e).__name__}: {str(e)[:160]}"}, status=502)
             return web.json_response(body, headers={"Cache-Control": "no-store"})
+        if kind == "positioning":                 # the heatmap's Crowd panel: OI, long/short, funding (arbbot/positioning.py)
+            from .positioning import view as positioning_view
+            try:
+                body = await positioning_view(self.book_market or self.market, q.get("symbol", ""), q.get("interval", "5m"))
+            except ValueError as e:
+                return web.json_response({"error": str(e)}, status=400)
+            except Exception as e:                # Binance unreachable: the panel says it
+                return web.json_response({"error": f"{type(e).__name__}: {str(e)[:160]}"}, status=502)
+            return web.json_response(body, headers={"Cache-Control": "no-store"})
         if kind == "book":                        # the chart's BOOK overlay: order book + taker flow, per timeframe
             if self.book is None:
                 from .orderbook import BookWatch

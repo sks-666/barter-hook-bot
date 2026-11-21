@@ -205,7 +205,10 @@ class MarketData:
                 if weekly:
                     row["_buy"], row["_sell"] = float(r.get("buyVol") or 0), float(r.get("sellVol") or 0)
             for r in oi:
-                rows.setdefault(int(r["timestamp"]), {})["oi_usd"] = float(r["sumOpenInterestValue"])
+                row = rows.setdefault(int(r["timestamp"]), {})
+                row["oi_usd"] = float(r["sumOpenInterestValue"])
+                if r.get("sumOpenInterest") not in (None, ""):        # in contracts: moves only when positions do
+                    row["oi"] = float(r["sumOpenInterest"])
             if weekly:
                 rows = self._weeks(rows)
             return {"symbol": symbol, "source": getattr(stats, "env", "mainnet"), "period": period,
@@ -218,7 +221,7 @@ class MarketData:
         weeks: dict[int, dict] = {}
         for ts, d in sorted(days.items()):                  # oldest first: each week ends up with its last day's values
             w = weeks.setdefault(week_start(ts), {"_buy": 0.0, "_sell": 0.0})
-            for k in ("long_pct", "top_pos_long_pct", "top_acc_long_pct", "oi_usd"):
+            for k in ("long_pct", "top_pos_long_pct", "top_acc_long_pct", "oi_usd", "oi"):
                 if k in d:
                     w[k] = d[k]
             w["_buy"] += d.get("_buy", 0.0)

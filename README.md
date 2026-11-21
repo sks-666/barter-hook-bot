@@ -779,6 +779,35 @@ cyan → green → yellow → orange → white), with the candles, the EMA 50, v
 * **Search:** the box suggests every mainnet USDT perpetual (busiest first; stocks and metals too) as you type.
 * Read-only; Binance only (heatcharting.com merges three venues).
 
+**Crowd positioning (the heatmap's Crowd button, `arbbot/positioning.py`)**
+
+Nobody can see one trader's long or short, but Binance publishes the totals. The panel reads them for the chart's
+timeframe (1m uses the 5m totals) and judges the move over the last **6 periods** (30 min on 5m, 6 h on 1h):
+
+| Price | Open interest (contracts) | Verdict |
+|---|---|---|
+| ▲ | ▲ | **REAL UP**: new longs opening |
+| ▲ | ▼ | **FAKE UP?** shorts closing (buying back): no new buyers, often fades |
+| ▼ | ▲ | **REAL DOWN**: new shorts opening |
+| ▼ | ▼ | **FAKE DOWN?** longs closing (selling out): no new sellers, often bounces |
+| flat | ▲ | **LOADING**: both sides adding, a big move is building |
+
+* A move counts only when it is bigger than ¾ of the coin's usual move over the same time (from the last ~24 periods),
+  so a quiet coin and a wild one are judged alike. Open interest is counted in **contracts**: in dollars it also rises
+  when only the price does.
+* **FAKE BREAKOUT? / FAKE BREAKDOWN?** a new high or low of the last ~24 periods while open interest falls.
+* **Absorption:** market orders mostly selling while the price rises (or buying while it falls): a big player soaking
+  them up with limit orders.
+* **Crowding:** all accounts long % (70%+ or 40%− is crowded; retail is long most of the time), top traders' long % by
+  size against the crowd (10+ points apart = they disagree), funding (+0.03%+ crowded long, negative crowded short), the
+  crowd buying a dip or shorting a rally. **LONG TRAP RISK / SHORT SQUEEZE RISK** when a side is crowded and the big
+  money or the funding is against it.
+* Tiles with sparklines (price, open interest, crowd, top traders, taker buy ÷ sell, funding and the next funding time),
+  the checks one per line, and **How to read this** (the table above in plain words). Refreshes every 30 s. ▴ shows only
+  the verdict, ✕ closes it (the Crowd button opens it again).
+* Binance futures only, a few minutes behind. It says what the crowd **did**, not what the price will do. Read-only,
+  not advice.
+
 **Support & resistance levels (the heatmap's Levels button, `arbbot/levels.py`)**
 
 Zones where a reaction is likelier, per timeframe (5m, 15m, 1h, 4h, 1d), and a plan from them. A zone is where several

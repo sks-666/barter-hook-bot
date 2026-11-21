@@ -57,7 +57,7 @@ class FakeBinance:
         if path in ("/futures/data/topLongShortPositionRatio", "/futures/data/topLongShortAccountRatio"):
             return [{"timestamp": 20, "longAccount": "0.7" if "Position" in path else "0.65"}]
         if path == "/futures/data/openInterestHist":
-            return [{"timestamp": 20, "sumOpenInterestValue": "5000000"}]
+            return [{"timestamp": 20, "sumOpenInterestValue": "5000000", "sumOpenInterest": "50000"}]
         raise AssertionError(f"unexpected {path}")
 
 
@@ -81,6 +81,7 @@ class MarketDataTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data["rows"][0]["ts"], 20)
         self.assertAlmostEqual(data["rows"][0]["long_pct"], 55.0)
         self.assertEqual((data["rows"][0]["taker_ratio"], data["rows"][0]["oi_usd"]), (1.2, 5e6))
+        self.assertEqual(data["rows"][0]["oi"], 50000.0)                        # in contracts (the Crowd panel's OI)
         self.assertAlmostEqual(data["rows"][0]["top_pos_long_pct"], 70.0)      # the top traders: whales
         self.assertAlmostEqual(data["rows"][0]["top_acc_long_pct"], 65.0)
         self.assertEqual(data["rows"][1], {"ts": 10, "long_pct": 60.0})

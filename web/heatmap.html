@@ -121,6 +121,29 @@
   .tk-acct button { border: 1px solid var(--line); color: var(--muted); padding: 3px 10px; }
   .tk-acct button[aria-pressed="true"] { border-color: var(--neg); color: var(--text); background: color-mix(in srgb, var(--neg) 22%, transparent); font-weight: 700; }
   .tk-acct button:disabled { opacity: .4; cursor: not-allowed; } .tk-acct .s { font-size: 10.5px; }
+  /* crowd positioning (arbbot/positioning.py): open interest, long / short, funding, fake-move checks */
+  .crp { position: absolute; top: 38px; right: 156px; z-index: 6; width: min(400px, calc(100% - 180px)); max-height: calc(100% - 90px); overflow: auto;
+         background: color-mix(in srgb, var(--panel) 95%, transparent); border: 1px solid var(--line); border-radius: 10px; font-size: 11.5px; line-height: 1.45; }
+  .crp[hidden] { display: none; }
+  .crp .hd { position: sticky; top: 0; z-index: 1; display: flex; gap: 8px; align-items: baseline; padding: 6px 10px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .crp .hd b { font-size: 12px; white-space: nowrap; } .crp .hd .sp { flex: 1; } .crp .hd .m { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .crp .hd button { padding: 0 6px; }
+  .crp .m { color: var(--muted); } .crp .u { color: var(--pos); } .crp .d { color: var(--neg); } .crp .w { color: var(--amber); }
+  .crp .vd { padding: 8px 10px; border-bottom: 1px solid var(--grid); }
+  .crp .tag { display: inline-block; padding: 1px 7px; border-radius: 4px; font-weight: 800; font-size: 12px; margin-right: 6px; color: #000; }
+  .crp .tag.up { background: var(--pos); } .crp .tag.down { background: var(--neg); color: #fff; } .crp .tag.warn { background: var(--amber); } .crp .tag.mut { background: var(--panel-2); color: var(--muted); }
+  .crp .vd .t { font-weight: 700; } .crp .vd p { margin: 4px 0 0; color: var(--text); } .crp .vd .wt { color: var(--muted); }
+  .crp .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--grid); border-bottom: 1px solid var(--grid); }
+  .crp .tile { background: var(--panel); padding: 5px 10px; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0 6px; }
+  .crp .tile .k { color: var(--faint); font-size: 10.5px; grid-column: 1 / 3; } .crp .tile .v { font-weight: 700; font-size: 13px; }
+  .crp .tile .x { color: var(--muted); font-size: 10.5px; grid-column: 1 / 3; } .crp .tile svg { width: 84px; height: 22px; }
+  .crp ul { list-style: none; margin: 0; padding: 6px 10px; border-bottom: 1px solid var(--grid); }
+  .crp li { padding: 2px 0 2px 18px; text-indent: -18px; }
+  .crp details { padding: 6px 10px; border-bottom: 1px solid var(--grid); } .crp summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+  .crp details table { border-collapse: collapse; width: 100%; margin: 6px 0; } .crp details td, .crp details th { border: 1px solid var(--grid); padding: 3px 6px; text-align: left; vertical-align: top; }
+  .crp details th { color: var(--faint); font-weight: 500; } .crp details p { margin: 6px 0; color: var(--muted); }
+  .crp .note { padding: 6px 10px; color: var(--faint); font-size: 10.5px; }
+  .crp.min .tiles, .crp.min ul, .crp.min details, .crp.min .note, .crp.min .vd p { display: none; }
+  @media (max-width: 760px) { .crp { right: 10px; left: 10px; width: auto; top: 34px; } }
   @media (max-width: 760px) { .lvp { max-width: calc(100% - 20px); bottom: 30px; } }
   @media (max-width: 760px) { .hide-sm { display: none; } #sym { width: 84px; } }
 </style>
@@ -137,6 +160,7 @@
   <button type="button" class="gear" id="b-opt" aria-haspopup="true" aria-expanded="false" title="Liquidity heatmap options">⚙</button>
   <button type="button" id="b-candles" aria-pressed="true" title="Candles">Candles</button>
   <button type="button" id="b-lv" aria-pressed="true" title="Support and resistance zones and a trade plan per timeframe: order-book walls, swing pivots, volume profile, EMA 20/50/200, VWAP, RSI. Read-only, not advice">Levels</button>
+  <button type="button" id="b-crowd" aria-pressed="false" title="Crowd positioning: open interest, long / short ratios, funding. Real move or fake? Who is crowded? Read-only, not advice">Crowd</button>
   <button type="button" id="b-bal" aria-pressed="false" title="Show or hide your account balances (hidden by default; the same setting as the terminal's 👁 $)">👁 $</button>
   <button type="button" id="b-reset" class="hide-sm" title="Reset the view (or double-click the chart)">⟲ Reset</button>
   <span class="sp"></span>
@@ -150,6 +174,7 @@
   <div class="legend" id="legend"></div>
   <div class="chip" id="chip"><i></i><span>Order book · Binance</span></div>
   <div class="lvp mono" id="lvp" hidden></div>
+  <div class="crp" id="crp" hidden></div>
 </div>
 <div class="pop" id="pop" role="dialog" aria-label="Liquidity heatmap options">
     <div class="ttl">Liquidity heatmap</div>
@@ -171,7 +196,7 @@ const IVS = [["1m", 60], ["5m", 300], ["15m", 900], ["1h", 3600], ["4h", 14400]]
 const ls = { get: k => { try { return localStorage.getItem(k); } catch { return null; } },
              set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
 const qp = new URLSearchParams(location.search);
-const OPT0 = { heat: true, step: 0, contrast: 50, bubbles: 40, profile: true, liqs: true, strength: false, walls: 5, candles: true, levels: true, lvMin: false };
+const OPT0 = { heat: true, step: 0, contrast: 50, bubbles: 40, profile: true, liqs: true, strength: false, walls: 5, candles: true, levels: true, lvMin: false, crowd: true, crMin: false };
 let OPT; try { OPT = Object.assign({}, OPT0, JSON.parse(ls.get("heat-opt") || "{}")); } catch { OPT = { ...OPT0 }; }
 const H = {
   sym: (qp.get("symbol") || ls.get("heat-sym") || ls.get("term-sym") || "BTCUSDT").toUpperCase(),
@@ -253,7 +278,8 @@ $("sym-form").addEventListener("submit", e => { e.preventDefault();
   let s = $("sym").value.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
   if (!s) return; if (!s.endsWith("USDT")) s += "USDT"; $("sym").value = s; H.sym = s; ls.set("heat-sym", s); history.replaceState(null, "", "?symbol=" + s); reset(true); $("sym").blur(); });
 const syncBtns = () => { $("b-heat").setAttribute("aria-pressed", String(OPT.heat)); $("b-candles").setAttribute("aria-pressed", String(OPT.candles));
-  $("b-lv").setAttribute("aria-pressed", String(OPT.levels)); };
+  $("b-lv").setAttribute("aria-pressed", String(OPT.levels)); $("b-crowd").setAttribute("aria-pressed", String(OPT.crowd)); };
+$("b-crowd").addEventListener("click", () => { OPT.crowd = !OPT.crowd; saveOpt(); syncBtns(); if (OPT.crowd) loadCrowd(); renderCrowd(); });
 $("b-lv").addEventListener("click", () => { OPT.levels = !OPT.levels; saveOpt(); syncBtns(); if (OPT.levels) loadLevels(); renderLevels(); draw(); });
 $("b-heat").addEventListener("click", () => { OPT.heat = !OPT.heat; saveOpt(); syncBtns(); syncPop(); draw(); });
 $("b-candles").addEventListener("click", () => { OPT.candles = !OPT.candles; saveOpt(); syncBtns(); draw(); });
@@ -285,6 +311,7 @@ const stepMul = () => Math.max(1, Math.round(OPT.step || 1));
 const stepNow = () => H.cache ? H.cache.step * stepMul() : null;
 function resetView() { H.V.bars = 90; H.V.off = 3; H.V.auto = true; }
 function reset(full) { H.d = null; H.cache = null; H.img = null; H.err = ""; if (SR.sym !== H.sym) SR.d = null; setTimeout(loadLevels, 0); setTimeout(renderLevels, 0);
+  setTimeout(() => { CR.d = null; CR.err = ""; renderCrowd(); loadCrowd(); }, 0);
   if (full) resetView();
   document.querySelectorAll("[data-iv]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.iv === H.iv)));
   ls.set("term-sym", H.sym); liveWant(); draw(); load(true); }
@@ -478,6 +505,7 @@ const lvFrame = () => SR.d && SR.sym === H.sym ? SR.d.frames.find(f => f.tf === 
 const pct = (a, b) => `${((a / b - 1) * 100).toFixed(2)}%`;
 function renderLevels() {
   const el = $("lvp");
+  setTimeout(crSize, 0);                                             // the Crowd panel stays above this one
   el.hidden = !OPT.levels; if (!OPT.levels) return;
   el.classList.toggle("min", OPT.lvMin);
   lvSize(el);
@@ -514,6 +542,7 @@ function renderLevels() {
 }
 // The panel's size: dragged from the grip, kept within the chart, remembered (OPT.lvW / lvH); double-click resets.
 function lvSize(el) {
+  setTimeout(crSize, 0);
   const box = el.parentElement, maxW = box.clientWidth - 20, maxH = box.clientHeight - 50;
   if (OPT.lvW) { el.style.width = Math.max(320, Math.min(maxW, OPT.lvW)) + "px"; el.style.maxWidth = "none"; }
   else { el.style.width = ""; el.style.maxWidth = ""; }
@@ -529,7 +558,7 @@ $("lvp").addEventListener("pointerdown", e => {
   const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); saveOpt(); };
   window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
 });
-$("lvp").addEventListener("dblclick", e => { if (!e.target.closest("[data-lv-rs]")) return; OPT.lvW = OPT.lvH = 0; saveOpt(); lvSize($("lvp")); });
+$("lvp").addEventListener("dblclick", e => { if (!e.target.closest("[data-lv-rs]")) return; OPT.lvW = OPT.lvH = 0; saveOpt(); lvSize($("lvp")); crSize(); });
 window.addEventListener("resize", () => { const el = $("lvp"); if (!el.hidden) lvSize(el); });
 $("lvp").addEventListener("click", e => {
   if (e.target.closest("[data-lv-min]")) { OPT.lvMin = !OPT.lvMin; saveOpt(); renderLevels(); return; }
@@ -541,6 +570,92 @@ $("lvp").addEventListener("click", e => {
 });
 $("lvp").addEventListener("pointerdown", e => e.stopPropagation());
 $("lvp").addEventListener("wheel", e => e.stopPropagation());
+// ---- crowd positioning (/api/market/positioning, arbbot/positioning.py) ----------------------------------------------
+// Open interest (contracts) against the price says whether a move is made of NEW positions (real) or of positions
+// CLOSING (often fake); the long / short ratios and funding say which side is crowded. Read-only, not advice.
+const CR = { d: null, err: "", busy: false, key: "" };
+async function loadCrowd() {
+  if (!OPT.crowd || CR.busy || document.hidden) return;
+  CR.busy = true; const key = H.sym + "|" + H.iv;
+  try {
+    const r = await fetch("/api/market/positioning?" + new URLSearchParams({ symbol: H.sym, interval: H.iv }), { cache: "no-store" });
+    const d = await r.json().catch(() => ({}));
+    if (key !== H.sym + "|" + H.iv) return;
+    if (r.ok) { CR.d = d; CR.err = ""; }
+    else CR.err = r.status === 404 && !d.error ? "this bot is older than the Crowd panel: restart it to turn it on" : d.error || "HTTP " + r.status;
+    CR.key = key;
+  } catch (e) { CR.err = String(e); }
+  finally { CR.busy = false; }
+  renderCrowd();
+}
+setInterval(loadCrowd, 30000);
+function spark(xs, color) {
+  const v = (xs || []).filter(x => x != null && isFinite(x)); if (v.length < 2) return "";
+  const lo = Math.min(...v), hi = Math.max(...v), r = hi - lo || 1;
+  const pts = v.map((x, i) => `${(i / (v.length - 1) * 82 + 1).toFixed(1)},${(20 - (x - lo) / r * 18).toFixed(1)}`).join(" ");
+  return `<svg viewBox="0 0 84 22" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.5" stroke-linejoin="round"/></svg>`;
+}
+function renderCrowd() {
+  const el = $("crp");
+  el.hidden = !OPT.crowd; if (!OPT.crowd) return;
+  el.classList.toggle("min", OPT.crMin);
+  const d = CR.d && CR.key === H.sym + "|" + H.iv ? CR.d : null;
+  const head = `<div class="hd"><b>Crowd positioning</b><span class="m" title="Binance's ${d ? d.period : ""} totals; the move is judged over the last ${d ? esc(d.window_label || "") : ""}">${d ? `${esc(d.symbol.replace(/USDT$/, ""))} · ${d.period} · last ${esc(d.window_label || "")}` : CR.err ? `<span class="d">${esc(CR.err)}</span>` : "reading…"}</span>` +
+    `<span class="sp"></span><button type="button" data-cr-min title="${OPT.crMin ? "Show the details" : "Show only the verdict"}">${OPT.crMin ? "▾" : "▴"}</button>` +
+    `<button type="button" data-cr-x title="Close (the Crowd button opens it again)">✕</button></div>`;
+  if (!d || !d.verdict) { el.innerHTML = head; return; }
+  const v = d.verdict, sg = (x, n = 2) => x == null ? "—" : (x > 0 ? "+" : "") + x.toFixed(n);
+  const col = x => x == null ? "" : x > 0 ? "u" : x < 0 ? "d" : "";
+  const S = d.series || {}, up = css("--pos"), dn = css("--neg"), mu = css("--muted");
+  const lc = xs => { const a = (xs || []).filter(x => x != null); return a.length > 1 ? (a.at(-1) >= a[0] ? up : dn) : mu; };
+  const oiSay = { 1: "positions OPENING", "-1": "positions CLOSING", 0: "about flat" }[Math.sign(Math.abs(d.oi_chg_pct ?? 0) >= (d.oi_thr ?? 0) ? d.oi_chg_pct : 0)];
+  const tile = (k, val, cls, x, sp) => `<div class="tile"><span class="k">${k}</span><span class="v ${cls}">${val}</span>${sp || "<span></span>"}<span class="x">${x}</span></div>`;
+  const fund = d.funding_pct, nf = d.next_funding ? Math.max(0, d.next_funding - Date.now()) : null;
+  const tiles = tile("Price", sg(d.price_chg_pct) + "%", col(d.price_chg_pct), `over the last ${esc(d.window_label)}`, spark(S.price, lc(S.price))) +
+    tile("Open interest (contracts)", sg(d.oi_chg_pct) + "%", col(d.oi_chg_pct), `${oiSay}${d.oi_usd ? " · $" + big(d.oi_usd) + " open" : ""}`, spark(S.oi, lc(S.oi))) +
+    tile("Crowd: all accounts long", d.crowd_long_pct == null ? "—" : d.crowd_long_pct.toFixed(0) + "%", d.crowd_long_pct >= 70 ? "w" : d.crowd_long_pct <= 40 ? "w" : "",
+         d.crowd_chg == null ? "" : `${sg(d.crowd_chg, 1)} pts · ${d.crowd_long_pct >= 70 ? "crowded long" : d.crowd_long_pct <= 40 ? "crowded short" : "not extreme"}`, spark(S.crowd, mu)) +
+    tile("Top traders long (by size)", d.top_long_pct == null ? "—" : d.top_long_pct.toFixed(0) + "%", "",
+         d.gap == null ? "" : `${sg(d.gap, 1)} pts vs the crowd${Math.abs(d.gap) >= 10 ? " · they disagree" : ""}`, spark(S.top, mu)) +
+    tile("Taker buy ÷ sell", d.taker == null ? "—" : d.taker.toFixed(2), d.taker >= 1.05 ? "u" : d.taker <= 0.95 ? "d" : "",
+         d.taker == null ? "" : d.taker >= 1.05 ? "market BUYERS in a hurry" : d.taker <= 0.95 ? "market SELLERS in a hurry" : "balanced", spark(S.taker, mu)) +
+    tile("Funding (per period)", fund == null ? "—" : sg(fund, 4) + "%", fund >= 0.03 || fund <= -0.01 ? "w" : "",
+         (fund == null ? "" : fund >= 0.03 ? "longs pay a lot: crowded long" : fund <= -0.01 ? "shorts pay: crowded short" : "normal (≈ +0.01%)") + (nf != null ? ` · next in ${Math.floor(nf / 3600000)}h ${two(Math.floor(nf / 60000) % 60)}m` : ""), "");
+  const ic = { true: '<span class="u">✓</span>', false: '<span class="w">⚠</span>', null: '<span class="m">·</span>' };
+  const checks = (d.checks || []).map(c => `<li>${ic[String(c.ok)]} ${esc(c.text)}</li>`).join("");
+  const help = `<details${OPT.crHelp ? " open" : ""} data-cr-help><summary>How to read this (and spot a fake move)</summary>
+    <p><b>Open interest (OI)</b> = how many futures contracts are open. Every new position has a buyer and a seller, so OI <b>rises when positions open</b> and <b>falls when they close</b>. Compare it with the price:</p>
+    <table><tr><th>Price</th><th>OI</th><th>What it means</th></tr>
+      <tr><td class="u">▲ up</td><td class="u">▲ up</td><td><b class="u">REAL UP</b>: new longs opening, fresh money buying.</td></tr>
+      <tr><td class="u">▲ up</td><td class="d">▼ down</td><td><b class="w">FAKE UP?</b> shorts closing (buying back). No new buyers: often fades.</td></tr>
+      <tr><td class="d">▼ down</td><td class="u">▲ up</td><td><b class="d">REAL DOWN</b>: new shorts opening, fresh money selling.</td></tr>
+      <tr><td class="d">▼ down</td><td class="d">▼ down</td><td><b class="w">FAKE DOWN?</b> longs closing (selling out). No new sellers: often bounces.</td></tr>
+      <tr><td>flat</td><td class="u">▲ up</td><td><b class="w">LOADING</b>: both sides adding; a big move is coming, the wrong side gets squeezed.</td></tr></table>
+    <p><b>Fake breakout</b>: a new high (or low) while OI <b>falls</b> = made of positions closing, not new money. A real breakout has OI rising with it.</p>
+    <p><b>Taker buy ÷ sell</b> = market buys vs market sells (the chart's circles, totalled). Above 1 buyers are in a hurry, below 1 sellers. <b>Against the price</b> (sellers hitting it but it rises) = a big player absorbing them with limit orders.</p>
+    <p><b>Crowd</b> (all accounts, mostly small traders) and <b>top traders</b> (the biggest accounts, by size). Small traders are long most of the time (60–70% is normal on BTC). <b>Crowded</b> = 70%+ long or 40%− long. When the big money leans the other way (10+ pts apart), the crowd is usually the side that gets squeezed.</p>
+    <p><b>Funding</b>: positive = longs pay shorts, negative = shorts pay longs; ≈ +0.01% is normal. High (+0.03%+) = crowded long, negative = crowded short. A crowded side + a move against it = liquidations (the diamonds) that speed it up.</p>
+    <p><b>Use it with the chart</b>: a long plan at a support is weaker when REAL DOWN flow (new shorts) is driving into it; FAKE DOWN into a support (longs giving up, OI falling, pink diamonds) is where bounces often start. None of this predicts the price: it shows what the crowd did.</p></details>`;
+  el.innerHTML = head +
+    `<div class="vd"><span class="tag ${v.tone}">${esc(v.tag)}</span><span class="t">${esc(v.title)}</span><p>${esc(v.why)}</p>${v.watch ? `<p class="wt">👀 ${esc(v.watch)}</p>` : ""}</div>` +
+    `<div class="tiles">${tiles}</div><ul>${checks}</ul>${help}<div class="note">${esc(d.note || "")}</div>`;
+  crSize();
+}
+// keep the panel's bottom above the Levels panel's top (whatever size that one is dragged to)
+function crSize() {
+  const el = $("crp"), lv = $("lvp"); if (el.hidden) return;
+  const box = el.parentElement.getBoundingClientRect(), top = el.getBoundingClientRect().top;
+  const floor = !lv.hidden && innerWidth > 760 ? lv.getBoundingClientRect().top - 8 : box.bottom - 40;
+  el.style.maxHeight = Math.max(140, floor - top) + "px";
+}
+window.addEventListener("resize", crSize);
+$("crp").addEventListener("click", e => {
+  if (e.target.closest("[data-cr-min]")) { OPT.crMin = !OPT.crMin; saveOpt(); renderCrowd(); return; }
+  if (e.target.closest("[data-cr-x]")) { OPT.crowd = false; saveOpt(); syncBtns(); renderCrowd(); }
+});
+$("crp").addEventListener("toggle", e => { if (e.target.matches("[data-cr-help]")) { OPT.crHelp = e.target.open; saveOpt(); } }, true);
+$("crp").addEventListener("pointerdown", e => e.stopPropagation());
+$("crp").addEventListener("wheel", e => e.stopPropagation());
 // ---- the Entry button: the same trade ticket as the terminal's ▶ Trade it, filled with a levels plan ----------------
 // The levels engine (arbbot/levels.py) never places orders. This button only opens a ticket YOU check and confirm; the
 // order goes through the bot's Trade-button path (POST /api/signal-trader {take, tf, side, plan: {source: "levels"}}),
