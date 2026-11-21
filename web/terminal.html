@@ -2482,7 +2482,8 @@ function tkOpen(sym) {
       ${inp("tk-tp2", me.target, "TP2 (take profit)", "the rest closes")}
       ${inp("tk-size", +size.toFixed(2), "Position size $", "at most $" + a.max_usd)}
       <label class="tk-f"><span>Leverage</span><select id="tk-lev">${Array.from({ length: lv[1] - lv[0] + 1 }, (_, i) => lv[0] + i).map(k => `<option value="${k}"${k === a.leverage ? " selected" : ""}>${k}x</option>`).join("")}</select><i>isolated margin</i></label>
-      ${inp("tk-wait", wait, "Limit waits (min)", "then it is cancelled")}
+      <label class="tk-f"><span>Limit waits (min) <input type="checkbox" id="tk-wait-on" checked title="On: cancelled after these minutes. Off: it stays on Binance until it fills or you cancel it" style="width:auto;vertical-align:middle;margin-left:4px"> <b id="tk-wait-st">on</b></span>` +
+      `<input id="tk-wait" type="number" step="any" min="1" value="${wait}" inputmode="decimal"><i id="tk-wait-hint">then it is cancelled</i></label>
     </div>
     <div id="tk-calc" class="tk-calc"></div>
     <div id="tk-warn" class="tk-warn"></div>
@@ -2504,14 +2505,19 @@ function tkRead() {
   const v = id => { const x = $(id).value.trim(); return x === "" ? null : Number(x); };
   const type = document.querySelector('input[name="tk-type"]:checked').value;
   return { type, entry: v("tk-entry"), stop: v("tk-stop"), tp1: v("tk-tp1"), tp2: v("tk-tp2"), size_usd: v("tk-size"),
-           leverage: Number($("tk-lev").value), wait_s: v("tk-wait") != null ? v("tk-wait") * 60 : null };
+           leverage: Number($("tk-lev").value), no_expiry: type === "limit" && !$("tk-wait-on").checked,
+           wait_s: $("tk-wait-on").checked && v("tk-wait") != null ? v("tk-wait") * 60 : null };
 }
 function tkCalc() {
   if (!TK.sym || !$("tk-calc")) return;
   const a = S.auto, me = TK.me, L = TK.long, sg = L ? 1 : -1, now = tkPx(TK.sym), p = tkRead();
   $("tk-now").textContent = now ? px(now) : "—";
-  $("tk-entry").disabled = p.type === "market"; $("tk-wait").disabled = p.type === "market";
+  const wOn = $("tk-wait-on").checked, mkt = p.type === "market";   // the limit's time limit: on (minutes) / off (until filled)
+  $("tk-entry").disabled = mkt; $("tk-wait-on").disabled = mkt; $("tk-wait").disabled = mkt || !wOn;
+  $("tk-wait-st").textContent = wOn ? "on" : "off";
+  $("tk-wait-hint").textContent = wOn ? "then it is cancelled" : "no time limit: until filled or you cancel";
   const E = p.type === "market" ? now : p.entry, errs = [], warns = [];
+  if (!mkt && wOn && !(p.wait_s >= 60)) errs.push("Give the limit's wait (at least 1 min), or switch the time limit off.");
   const bad = x => x == null || !(x > 0);
   if (bad(E)) errs.push(p.type === "market" ? "No price yet." : "Give an entry price.");
   if (bad(p.stop)) errs.push("Give a stop loss.");
@@ -2542,7 +2548,9 @@ function tkCalc() {
     if (p.type === "limit" && now) {
       const off = (p.entry - now) / now * 100;
       if (sg * off > 0.02) warns.push(`Your limit ${L ? "buy is above" : "sell is below"} the price now (${sgn(off, 2)}%): it fills AT ONCE near the price now, like a market order.`);
-      else warns.push(`Waits for the price to come to ${px(p.entry)} (${sgn(off, 2)}% from now), at most ${p.wait_s / 60} min, then cancels.`);
+      else warns.push(`Waits for the price to come to ${px(p.entry)} (${sgn(off, 2)}% from now), ` +
+        (p.no_expiry ? "with NO time limit: it stays on Binance until it fills or you cancel it there (and holds one of the open-trade slots meanwhile)."
+                     : `at most ${p.wait_s / 60} min, then cancels.`));
     }
     if (me.verdict !== "trade") warns.push("The quality check says NO TRADE: " + (me.gates || []).join(" · "));
     if (me.confidence < a.min_conf) warns.push(`Confidence ${me.confidence} is under ${a.min_conf}.`);
