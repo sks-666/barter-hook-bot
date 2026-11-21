@@ -95,7 +95,7 @@ and committed here, then copied over (step 2 below).
 | Bot | Port | Start | Stop | Status / log |
 |---|---|---|---|---|
 | **Testnet** (test money, swing mirror, signal auto-trader) | 8767 | `sudo systemctl start arbbot-testnet` | `sudo systemctl stop arbbot-testnet` | `systemctl status arbbot-testnet` · `journalctl -u arbbot-testnet -f` |
-| **Mainnet** (REAL money: monitor only + your order ticket, max 100 USDT an order) | 8770 | `~/vps-kit/apps/binance-arb-bot/mainnet.sh start --signal-button` (`--signal-button`: the terminal's ▶ Trade it button on signals, you confirm each order, never automatic; leave it out for the ticket only; `--no-ticket`: no order button at all) | `~/vps-kit/apps/binance-arb-bot/mainnet.sh stop` | `mainnet.sh status` · `/srv/apps/binance-arb-bot/logs/mainnet-bot.out` |
+| **Mainnet** (REAL money: monitor only + your order ticket, max 300 USDT an order) | 8770 | `~/vps-kit/apps/binance-arb-bot/mainnet.sh start --signal-button` (`--signal-button`: the terminal's ▶ Trade it button on signals, you confirm each order, never automatic; leave it out for the ticket only; `--no-ticket`: no order button at all) | `~/vps-kit/apps/binance-arb-bot/mainnet.sh stop` | `mainnet.sh status` · `/srv/apps/binance-arb-bot/logs/mainnet-bot.out` |
 | **Paper** (live prices, simulated fills) | 8765 | `sudo systemctl start arbbot-paper` | `sudo systemctl stop arbbot-paper` | `systemctl status arbbot-paper` |
 
 * **Run only one of them:** stop the others first, e.g. testnet only = `mainnet.sh stop`, then
