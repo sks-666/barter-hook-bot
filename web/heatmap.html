@@ -113,6 +113,10 @@
   .tk-btns #tk-go { font-weight: 700; } .tk-btns #tk-go.up { background: var(--pos); color: #000; } .tk-btns #tk-go.dn { background: var(--neg); color: #fff; }
   .tk-btns #tk-go:disabled { opacity: .5; cursor: not-allowed; }
   .tk-msg { font-size: 12px; margin-top: 6px; }
+  .tk-acct { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; font-size: 12px; }
+  .tk-acct button { border: 1px solid var(--line); color: var(--muted); padding: 3px 10px; }
+  .tk-acct button[aria-pressed="true"] { border-color: var(--neg); color: var(--text); background: color-mix(in srgb, var(--neg) 22%, transparent); font-weight: 700; }
+  .tk-acct button:disabled { opacity: .4; cursor: not-allowed; } .tk-acct .s { font-size: 10.5px; }
   @media (max-width: 760px) { .lvp { max-width: calc(100% - 20px); bottom: 30px; } }
   @media (max-width: 760px) { .hide-sm { display: none; } #sym { width: 84px; } }
 </style>
@@ -525,7 +529,7 @@ async function loadAuto() {
     if (SR.accts !== false) { const a = await fetch("/api/accounts", { cache: "no-store" }); SR.accts = a.ok ? await a.json() : a.status === 404 ? false : SR.accts; }
     if (!SR.brk) { const b = await fetch("/api/brackets"); if (b.ok) SR.brk = (await b.json()).tiers || {}; }
   } catch { /* keep the last */ }
-  renderLevels();
+  renderLevels(); if (TK.f) tkAccts();
 }
 setInterval(loadAuto, 20000); setTimeout(loadAuto, 0);
 const TK = { f: null, timer: null, sending: false };
@@ -543,7 +547,8 @@ function tkOpen(tf) {
   TK.lv = { entry: p.entry, stop: p.stop, tp1, tp2 };
   const inp = (id, v, lbl, hint = "") => `<label class="tk-f"><span>${lbl}</span><input id="${id}" type="number" step="any" min="0" value="${v ?? ""}" inputmode="decimal">${hint ? `<i>${hint}</i>` : ""}</label>`;
   el.innerHTML = `<div class="tk mono" role="dialog" aria-modal="true" aria-labelledby="tk-h">
-    <div class="tk-top ${real ? "real" : ""}">${real ? "⚠ REAL MONEY · " : ""}${esc(acct)}</div>
+    <div class="tk-top ${real ? "real" : ""}" id="tk-top">${real ? "⚠ REAL MONEY · " : ""}${esc(acct)}</div>
+    <div id="tk-acct" class="tk-acct"></div>
     <h3 id="tk-h"><span class="${TK.long ? "up" : "dn"}">${TK.long ? "▲ BUY / LONG" : "▼ SELL / SHORT"}</span> ${esc(TK.sym)}
       <span class="mut" style="font-size:.8em">· S/R levels ${esc(tf)} · ${p.status === "ok" ? '<b class="up">PLAN OK</b>' : '<b class="dn">NO EDGE</b>'}</span></h3>
     <div class="tk-now">Price now <b id="tk-now">—</b> <span class="mut">· entry at ${esc(p.zone.name)} ${px(p.zone.lo)}–${px(p.zone.hi)} (score ${p.zone.score}) · ${esc(p.fill)}</span>
@@ -569,9 +574,42 @@ function tkOpen(tf) {
   el.onpointerdown = ev => ev.stopPropagation(); el.onwheel = ev => ev.stopPropagation();
   $("tk-reset").onclick = () => { const l = TK.lv; $("tk-entry").value = l.entry; $("tk-stop").value = l.stop; $("tk-tp1").value = l.tp1 ?? ""; $("tk-tp2").value = l.tp2; tkCalc(); };
   $("tk-go").onclick = tkSend;
+  $("tk-acct").onclick = ev => { const b = ev.target.closest("[data-acct]"); if (b && !b.disabled) tkAcct(b.dataset.acct); };
+  tkAccts();
   clearInterval(TK.timer); TK.timer = setInterval(tkCalc, 1000);
   tkCalc();
   $("tk-stop").focus();
+}
+// Which account the order goes to: SUB or MAIN (each has its own Binance key, balance and Trade button). Picking one
+// switches the dashboard's ACTIVE account (the same switch as the terminal's account menu, so the terminal follows);
+// the order names it, so a switch made elsewhere meanwhile can never send it to the other one.
+function tkAccts() {
+  const el = $("tk-acct"), A = SR.accts;
+  if (!el) return;
+  if (!A || !(A.accounts?.length > 1)) { el.innerHTML = ""; return; }
+  el.innerHTML = `<span class="mut">Account</span>` + A.accounts.map(x => {
+    const on = x.name === A.active, bal = x.available != null ? ` · $${x.available.toFixed(2)} available` : x.error ? " · not read" : "";
+    return `<button type="button" data-acct="${esc(x.name)}" aria-pressed="${on}"${x.trade_button ? "" : " disabled"} title="${x.trade_button ? `Trade with the ${esc(x.label)} account (REAL MONEY)` : "No Trade button on this account"}: ${x.positions} open">${esc(x.label)}${bal}</button>`;
+  }).join("") + `<span class="mut s">the terminal switches with it</span>`;
+  const top = $("tk-top"), real = SR.auto?.manual_only;
+  if (top) top.textContent = `${real ? "⚠ REAL MONEY · " : ""}${A.label} account`;
+}
+async function tkAcct(name) {
+  const A = SR.accts, row = A?.accounts.find(x => x.name === name);
+  if (!row || name === A.active) return;
+  if (!confirm(`Trade the ${row.label} account?\n\nThis order and from now on the dashboard's ticket, balances and Trade button use the ${row.label} account (REAL MONEY` +
+               `${row.available != null ? `, $${row.available.toFixed(2)} available` : ""}). Open trades on the ${A.label} account stay open with their stops and targets.`)) return;
+  $("tk-msg").textContent = "switching…";
+  try {
+    const r = await fetch("/api/accounts", { method: "POST", headers: { "X-Token": TOKEN, "Content-Type": "application/json" }, body: JSON.stringify({ active: name }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.ok) throw new Error(d.error || r.status);
+    const { ok, ...view } = d; SR.accts = view;
+    const t = await fetch("/api/signal-trader", { cache: "no-store" });   // that account's limits, margin and leverage
+    SR.auto = t.ok ? await t.json() : null;
+    $("tk-msg").textContent = "";
+  } catch (err) { $("tk-msg").innerHTML = `<span class="dn">Could not switch the account: ${esc(err.message)}</span>`; }
+  tkAccts(); tkCalc();
 }
 function tkClose() { clearInterval(TK.timer); TK.f = null; const el = $("tk"); if (el) el.hidden = true; }
 document.addEventListener("keydown", ev => { if (ev.key === "Escape" && TK.f) tkClose(); });
