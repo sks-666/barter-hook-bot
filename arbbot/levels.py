@@ -23,9 +23,18 @@ RSI (Wilder 14) is not a level: it says which side is stretched. Oversold (< 30)
 a resistance, makes that level likelier to hold; a divergence (price makes a new low, RSI a higher low) too. It feeds
 the BIAS, with the price against EMA 50 / 200, VWAP and the book's imbalance.
 
-The PLAN for each side: long from the nearest support (a limit at its top, or now when the price is inside it), the
-stop under the zone by STOP_ATR x ATR, target 1 at the nearest resistance, target 2 at the next one; short is the
-mirror. A side whose reward:risk at target 1 is under MIN_RR is marked "wait".
+The PLAN for each side (`plan`): a LIMIT entry at the near edge of the nearest zone (top of a support for a long,
+bottom of a resistance for a short), never a market order and never inside a zone. The stop sits beyond the zone's far
+edge + STOP_ATR x ATR, at least max(1 x ATR(14), 0.5 x the next timeframe's typical candle) from the entry, and is
+moved past the next zone when it would sit inside or just short of it. Targets at the near edge of the next opposing
+zones. Fees from config (maker for the limit entry and targets, taker for the stop): a target whose NET reward:risk is
+under MIN_RR is dropped; round-trip fees over FEE_SHARE of the risk make it "skip-fees" with no entry shown.
+
+Each timeframe's verdict (`read_tf`): "chop" when the price is inside a zone or the nearest support and resistance
+overlap; "no edge" when its side's zones did not hold at least EDGE_PTS points more often than a plain level in the
+walk-forward check (few touches are flagged); else the plan. `cross_check` flags sequence conflicts between
+timeframes, counter-trend plans (a higher timeframe oversold / overbought / diverging against it) and sums the
+worst-case loss of plans in the same direction (one correlated position).
 
 HONEST LIMITS: nobody can predict support and resistance perfectly; a level is a price where a reaction is more likely,
 not certain. Every timeframe therefore also gets a walk-forward test over its own candles (`check`): how often the
@@ -50,7 +59,14 @@ MIN_HALF_ATR = 0.08         # a zone is at least +-this x ATR wide
 REACH_ATR = 10.0            # zones further than this x ATR from the price are left out
 SHOW = 4                    # zones each side
 STOP_ATR = 0.25             # the stop sits this x ATR beyond the zone
-MIN_RR = 1.5                # a plan under this reward:risk at target 1 is "wait"
+MIN_RR = 1.5                # a take-profit under this NET reward:risk (after fees) is dropped; none left: "wait"
+FEE_SHARE = 0.20            # round-trip fees over this share of the risk: "skip-fees", no entry
+FEES = {"maker": 0.0002, "taker": 0.0005}   # Binance USD-M regular; the bot passes config's [fees]
+MIN_SL_ATR = 1.0            # the stop is at least max(this x ATR(14), HIGHER_RANGE x the next timeframe's candle)
+HIGHER_RANGE = 0.5
+HIGHER = {"1m": "5m", "5m": "15m", "15m": "1h", "1h": "4h", "4h": "1d", "1d": "1w"}
+EDGE_PTS = 5                # a zone must hold this many points more often than a plain level, or: "no edge"
+MIN_TOUCHES = 30            # fewer touches than this: the hold rate is flagged as unreliable
 WALL_X = 4.0                # a book band at least this x the median band is a wall
 TOP_WALLS = 6               # the biggest walls each side of the price count, no more
 CAP = 3.0                   # one source type adds at most this to a zone's score
@@ -264,36 +280,109 @@ def split(zs: list[dict], price: float, min_strength: int = 25) -> tuple[list[di
     return sup[:SHOW], res[:SHOW]
 
 
-def plan(side: str, price: float, sup: list[dict], res: list[dict], a: float) -> dict:
-    """Entry, stop and two targets for one side from the zones."""
+def typical_range(kl: list[list] | None, n: int = 50) -> float | None:
+    """The median high-low range of the last n closed candles (the forming one left out)."""
+    if not kl or len(kl) < 3:
+        return None
+    r = sorted(k[2] - k[3] for k in kl[-n - 1:-1])
+    return r[len(r) // 2] if r else None
+
+
+def min_stop(a: float, higher_range: float | None) -> float:
+    """The smallest stop distance: max(MIN_SL_ATR x ATR(14) here, HIGHER_RANGE x the next timeframe's typical candle)."""
+    return max(MIN_SL_ATR * a, HIGHER_RANGE * (higher_range or 0.0))
+
+
+def net_rr(entry: float, stop: float, tp: float, fees: dict, market: bool = False) -> float:
+    """Reward:risk AFTER fees, per unit: the entry pays maker (limit) or taker (market), the take-profit maker (a
+    resting limit), the stop taker (a stop-market). Reward = move to TP - entry fee - TP fee; risk = move to the stop
+    + entry fee + stop fee."""
+    f_in = fees["taker"] if market else fees["maker"]
+    risk = abs(entry - stop) + entry * f_in + stop * fees["taker"]
+    gain = abs(tp - entry) - entry * f_in - tp * fees["maker"]
+    return gain / risk if risk > 0 else 0.0
+
+
+def _name(z: dict, sup: list[dict], res: list[dict]) -> str:
+    for tag, lst in (("S", sup), ("R", res)):
+        for i, x in enumerate(lst):
+            if x is z:
+                return f"{tag}{i + 1}"
+    return "zone"
+
+
+def plan(side: str, price: float, sup: list[dict], res: list[dict], a: float, min_sl: float | None = None,
+         fees: dict | None = None) -> dict:
+    """Entry, stop and up to two targets for one side, read-only (nothing here places an order).
+
+    status: "ok" (a plan), "chop" (the price is inside a zone: no entry in the middle of one), "skip-fees" (the
+    round-trip fees are over FEE_SHARE of the risk: no entry shown), "wait" (no zone, nothing to aim at, or no target
+    with a net reward:risk of MIN_RR). Rules:
+      entry  a LIMIT at the near edge of the nearest zone on its side (top of a support, bottom of a resistance);
+             never a market order, never inside a zone.
+      stop   beyond the zone's FAR edge + STOP_ATR x ATR, at least `min_sl` from the entry, and never inside or just
+             short of the next zone beyond (it is then moved past that one too).
+      fees   maker for the limit entry and the take-profits, taker for the stop (`fees` = {"maker", "taker"}).
+      TPs    at the near edge of the next opposing zones (before the level); one under MIN_RR net is dropped."""
     long = side == "long"
+    fees = fees or FEES
+    min_sl = max(min_sl or 0.0, 0.0)
     base = sup if long else res
-    goal = [z for z in (res if long else sup) if (z["lo"] > price if long else z["hi"] < price)]
+    out = {"side": side, "ok": False, "type": "limit"}
     if not base:
-        return {"side": side, "ok": False, "why": f"no {'support' if long else 'resistance'} zone in reach"}
-    in_half = lambda z: (z["lo"] <= price <= (z["lo"] + z["hi"]) / 2) if long else ((z["lo"] + z["hi"]) / 2 <= price <= z["hi"])  # noqa: E731
-    base = [z for z in base if not (z["lo"] <= price <= z["hi"]) or in_half(z)]   # inside a zone: its near half only
-    if not base:
-        return {"side": side, "ok": False, "why": f"no {'support' if long else 'resistance'} zone in reach"}
+        return dict(out, status="wait", why=f"no {'support' if long else 'resistance'} zone in reach")
     z = base[0]
-    inside = z["lo"] <= price <= z["hi"]
-    entry = price if inside else (z["hi"] if long else z["lo"])
-    stop = z["lo"] - STOP_ATR * a if long else z["hi"] + STOP_ATR * a
-    goal = [g for g in goal if (g["lo"] > entry if long else g["hi"] < entry)]
-    if not goal:
-        return {"side": side, "ok": False, "entry": entry, "stop": stop,
-                "why": f"no {'resistance' if long else 'support'} zone to aim at"}
-    tp1 = goal[0]["lo"] if long else goal[0]["hi"]
-    tp2 = (goal[1]["lo"] if long else goal[1]["hi"]) if len(goal) > 1 else entry + 2 * (tp1 - entry)
+    if z["lo"] <= price <= z["hi"]:
+        return dict(out, status="chop", why=f"price inside the zone {z['lo']:.6g}–{z['hi']:.6g}: no entry in its middle")
+    buf = STOP_ATR * a
+    entry = z["hi"] if long else z["lo"]
+    stop = z["lo"] - buf if long else z["hi"] + buf
+    if abs(entry - stop) < min_sl:
+        stop = entry - min_sl if long else entry + min_sl
+    moved = []
+    for nz in base[1:]:                         # not inside, nor just short of, the next level beyond
+        if (stop <= nz["hi"] + buf) if long else (stop >= nz["lo"] - buf):
+            stop = min(stop, nz["lo"] - buf) if long else max(stop, nz["hi"] + buf)
+            moved.append(_name(nz, sup, res))
+        else:
+            break
     risk = abs(entry - stop)
-    rr = abs(tp1 - entry) / risk if risk else 0.0
-    out = {"side": side, "entry": entry, "type": "market" if inside else "limit", "stop": stop, "tp1": tp1, "tp2": tp2,
-           "rr": round(rr, 2), "rr2": round(abs(tp2 - entry) / risk, 2) if risk else 0.0,
-           "risk_pct": round(risk / entry * 100, 3), "zone": z["strength"], "ok": rr >= MIN_RR}
-    out["why"] = (f"{'buy' if long else 'sell'} {'now, inside' if inside else 'at the edge of'} the "
-                  f"{'support' if long else 'resistance'} zone (strength {z['strength']}: {', '.join(z['why'][:3])})")
-    if not out["ok"]:
-        out["why"] += f"; reward:risk {rr:.2f} is under {MIN_RR}: wait"
+    fee_rt = entry * fees["maker"] + stop * fees["taker"]           # the losing round trip: maker in, taker out
+    zone = {"name": _name(z, sup, res), "lo": z["lo"], "hi": z["hi"], "score": round(z.get("score", 0.0), 2),
+            "strength": z["strength"], "why": z.get("why", [])[:3]}
+    dist = entry - price
+    out.update(zone=zone, min_sl=min_sl, risk_pts=risk, fee_rt_pct=round(fee_rt / entry * 100, 4),
+               fee_share=round(fee_rt / risk, 3) if risk else None,
+               dist_pts=dist, dist_pct=round(dist / price * 100, 3),
+               fill=f"fills only if price {'drops' if dist < 0 else 'rallies'} {dist / price * 100:+.2f}% to {entry:.6g}")
+    if risk <= 0 or fee_rt > FEE_SHARE * risk:
+        return dict(out, status="skip-fees",
+                    why=f"round-trip fees {fee_rt / entry * 100:.3f}% are {fee_rt / risk * 100 if risk else 999:.0f}% of the "
+                        f"{risk / entry * 100:.3f}% risk (over {FEE_SHARE * 100:.0f}%): no entry",
+                    risk_pts=risk, **{k: None for k in ("entry", "stop", "tp1", "tp2")})
+    goal = [g for g in (res if long else sup)
+            if ((g["lo"] > entry and g["lo"] > price) if long else (g["hi"] < entry and g["hi"] < price))]
+    goal.sort(key=lambda g: g["lo"] if long else -g["hi"])
+    tps, dropped = [], []
+    for g in goal[:3]:
+        tp = g["lo"] if long else g["hi"]                              # the near edge: before the level
+        rr = net_rr(entry, stop, tp, fees)
+        (tps if rr >= MIN_RR else dropped).append((tp, rr, _name(g, sup, res)))
+        if len(tps) == 2:
+            break
+    out.update(entry=entry, stop=stop, stop_moved_past=moved, risk_pct=round((risk + fee_rt) / entry * 100, 3),
+               tps_dropped=[{"tp": t, "rr": round(r, 2), "at": n} for t, r, n in dropped])
+    if not tps:
+        best = max((r for _, r, _ in dropped), default=None)
+        return dict(out, status="wait", tp1=None, tp2=None,
+                    why=(f"no {'resistance' if long else 'support'} zone to aim at" if best is None else
+                         f"best net reward:risk {best:.2f} after fees is under {MIN_RR}: wait"))
+    (tp1, rr1, n1), second = tps[0], (tps[1] if len(tps) > 1 else None)
+    out.update(status="ok", ok=True, tp1=tp1, tp2=second[0] if second else None, tp1_at=n1,
+               tp2_at=second[2] if second else None, rr=round(rr1, 2), rr2=round(second[1], 2) if second else None,
+               rr_gross=round(abs(tp1 - entry) / risk, 2))
+    out["why"] = (f"{'buy' if long else 'sell'} limit at the {'top' if long else 'bottom'} of {zone['name']} "
+                  f"({z['lo']:.6g}–{z['hi']:.6g}, strength {z['strength']}: {', '.join(z.get('why', [])[:3])})")
     return out
 
 
@@ -370,6 +459,7 @@ def check(kl: list[list], tf: str) -> dict:
     return {"support_held": pct(res["sup"]), "support_n": sum(res["sup"]), "resistance_held": pct(res["res"]),
             "resistance_n": sum(res["res"]), "plain_support_held": pct(res["base_sup"]),
             "plain_resistance_held": pct(res["base_res"]), "plain_n": sum(res["base_sup"]) + sum(res["base_res"]),
+            "plain_support_n": sum(res["base_sup"]), "plain_resistance_n": sum(res["base_res"]),
             "bars": min(CHECK_BARS, n)}
 
 
@@ -434,9 +524,54 @@ def prev_candidates(daily: list[list] | None, weekly: list[list] | None, tf: str
     return out
 
 
-def read_tf(tf: str, kl: list[list], price: float, extra: list, imb: float | None, checked: dict | None = None) -> dict:
-    """One timeframe: zones, supports, resistances, RSI, bias, both plans and the walk-forward check (`checked`: one
-    already run on these closed candles)."""
+def edge(chk: dict | None, long: bool) -> dict:
+    """The walk-forward gate for one side: the zone's hold rate against a plain level's (same rules, 1 ATR away),
+    and the sample sizes. edge: held >= plain + EDGE_PTS; few: under MIN_TOUCHES touches."""
+    chk = chk or {}
+    k = "support" if long else "resistance"
+    held, plain = chk.get(f"{k}_held"), chk.get(f"plain_{k}_held")
+    n, pn = chk.get(f"{k}_n") or 0, chk.get(f"plain_{k}_n") or 0
+    return {"held": held, "plain": plain, "n": n, "plain_n": pn,
+            "edge": held is not None and plain is not None and held - plain >= EDGE_PTS, "few": n < MIN_TOUCHES}
+
+
+def verdict(price: float, sup: list[dict], res: list[dict], lp: dict, sp: dict, pick: dict | None,
+            chk: dict | None) -> dict:
+    """The timeframe's plan as shown: chop (price inside a zone, or the nearest support and resistance overlap),
+    else the lean's plan (skip-fees / wait / ok), an "ok" one turned "no edge" by the walk-forward gate."""
+    inside = [z for z in sup[:1] + res[:1] if z["lo"] <= price <= z["hi"]]
+    overlap = bool(sup and res and sup[0] is not res[0] and sup[0]["hi"] >= res[0]["lo"])
+    if inside or overlap:                       # chop: no trade on this timeframe, whatever the lean
+        z = inside[0] if inside else None
+        v = {"side": None, "ok": False, "status": "chop",
+             "why": (f"price inside the zone {z['lo']:.6g}–{z['hi']:.6g}" if z else
+                     f"support {sup[0]['lo']:.6g}–{sup[0]['hi']:.6g} and resistance "
+                     f"{res[0]['lo']:.6g}–{res[0]['hi']:.6g} overlap") + ": chop / no trade"}
+    elif pick is None:
+        both = lp.get("status") == sp.get("status") == "skip-fees"
+        v = {"side": None, "ok": False, "status": "skip-fees" if both else "wait",
+             "why": lp["why"] if both else "no clear lean"}
+    else:
+        v = dict(pick, flags=[])
+        if v["status"] == "ok":
+            g = edge(chk, pick["side"] == "long")
+            v["edge"] = g
+            if not g["edge"]:
+                v.update(status="no edge", ok=False)
+                v["flags"].append(
+                    f"no edge: {'supports' if pick['side'] == 'long' else 'resistances'} held "
+                    f"{'—' if g['held'] is None else str(g['held']) + '%'} vs plain "
+                    f"{'—' if g['plain'] is None else str(g['plain']) + '%'} (needs +{EDGE_PTS})")
+            if g["few"]:
+                v["flags"].append(f"only {g['n']} touches (< {MIN_TOUCHES}): the hold rate is unreliable")
+    return v
+
+
+def read_tf(tf: str, kl: list[list], price: float, extra: list, imb: float | None, checked: dict | None = None,
+            higher_range: float | None = None, fees: dict | None = None) -> dict:
+    """One timeframe: zones, supports, resistances, RSI, bias, both plans, the walk-forward check (`checked`: one
+    already run on these closed candles) and the timeframe's verdict in plan["status"]: ok | no edge | chop |
+    skip-fees | wait. `higher_range`: the next timeframe's typical candle range (for the minimum stop)."""
     closes = [k[4] for k in kl]
     a = atr(kl)[-1]
     r = rsi(closes)
@@ -446,7 +581,8 @@ def read_tf(tf: str, kl: list[list], price: float, extra: list, imb: float | Non
     sup, res = split(zones(cands, price, a), price)
     div = divergence(kl, r)
     b, why = bias(price, closes, r[-1], vw[-1], div, imb)
-    lp, sp = plan("long", price, sup, res, a), plan("short", price, sup, res, a)
+    min_sl = min_stop(a, higher_range)
+    lp, sp = plan("long", price, sup, res, a, min_sl, fees), plan("short", price, sup, res, a, min_sl, fees)
     side = "long" if b >= 2 else "short" if b <= -2 else None
     near_strong = lambda zs: any(z["strength"] >= 60 and min(abs(price - z["lo"]), abs(price - z["hi"])) <= a  # noqa: E731
                                  or z["lo"] <= price <= z["hi"] for z in zs[:1])
@@ -463,19 +599,64 @@ def read_tf(tf: str, kl: list[list], price: float, extra: list, imb: float | Non
     if r[-1] is not None and res and r[-1] > 70 and res[0]["lo"] - price <= a and not side:
         pick, side = sp, "short (fade)"
         why.append("overbought at a resistance")
+    chk = checked if checked is not None else check(kl[:-1], tf)
+    v = verdict(price, sup, res, lp, sp, pick, chk)
     e = {m: ema(closes, m)[-1] for m in (20, 50, 200) if len(closes) >= m}
-    return {"tf": tf, "price": price, "atr": a, "rsi": round(r[-1], 1) if r[-1] is not None else None, "divergence": div,
-            "vwap": vw[-1], "vwap_sd": sd[-1], "ema": {str(k): v for k, v in e.items()}, "bias": b, "bias_why": why,
-            "lean": side or "neutral", "supports": sup, "resistances": res, "long": lp, "short": sp,
-            "plan": pick if pick and pick.get("ok") else None, "check": checked if checked is not None else check(kl[:-1], tf)}
+    return {"tf": tf, "price": price, "atr": a, "min_sl": min_sl, "rsi": round(r[-1], 1) if r[-1] is not None else None,
+            "divergence": div, "vwap": vw[-1], "vwap_sd": sd[-1], "ema": {str(k): v for k, v in e.items()}, "bias": b,
+            "bias_why": why, "lean": side or "neutral", "supports": sup, "resistances": res, "long": lp, "short": sp,
+            "plan": v, "check": chk}
+
+
+def cross_check(frames: list[dict]) -> list[str]:
+    """Across timeframes (lowest first): flags each plan with an entry for a SEQUENCE CONFLICT (another plan's entry
+    lies past its stop, so it is stopped out before that one fills) and COUNTER-TREND (a higher timeframe is
+    oversold / overbought or diverges against it). Returns the header lines: plans in the same direction are one
+    correlated position, with their combined worst-case loss."""
+    live = [f for f in frames if (f.get("plan") or {}).get("status") in ("ok", "no edge")]
+    for f in live:
+        f["plan"].setdefault("flags", [])
+    for x in live:
+        px_, long = x["plan"], x["plan"]["side"] == "long"
+        for y in live:
+            if y is x:
+                continue
+            e = y["plan"]["entry"]
+            if (e <= px_["stop"]) if long else (e >= px_["stop"]):
+                px_["flags"].append(f"sequence conflict: stopped at {px_['stop']:.6g} before the {y['tf']} entry "
+                                    f"{e:.6g} fills")
+                y["plan"]["flags"].append(f"sequence conflict: the {x['tf']} plan is stopped at {px_['stop']:.6g} "
+                                          f"before this entry fills")
+    order = {f["tf"]: i for i, f in enumerate(frames)}
+    for x in live:
+        long, why = x["plan"]["side"] == "long", []
+        for h in frames:
+            if order[h["tf"]] <= order[x["tf"]]:
+                continue
+            r, d = h.get("rsi"), h.get("divergence") or 0
+            if r is not None and (r > 70 if long else r < 30):
+                why.append(f"{h['tf']} RSI {r} {'overbought' if long else 'oversold'}")
+            if (d < 0) if long else (d > 0):
+                why.append(f"{h['tf']} {'bear' if long else 'bull'} divergence")
+        if why:
+            x["plan"]["flags"].append(f"counter-trend: {', '.join(why)} against this {'long' if long else 'short'}")
+    out = []
+    for side in ("long", "short"):
+        same = [f for f in live if f["plan"]["side"] == side]
+        if len(same) >= 2:
+            worst = sum(f["plan"]["risk_pct"] for f in same)
+            out.append(f"{len(same)} plans {side} ({', '.join(f['tf'] for f in same)}) = one position; combined "
+                       f"worst-case loss = {worst:.2f}% (each stop incl. fees, as % of an equal-size position)")
+    return out
 
 
 class Levels:
     """The answers for /api/market/levels, cached TTL_S per coin. `heat`: the dashboard's Heatmap (or None), whose
     recorded book is used when it holds the coin."""
 
-    def __init__(self, market, heat_ref=lambda: None, clock=time.time):
+    def __init__(self, market, heat_ref=lambda: None, clock=time.time, fees: dict | None = None):
         self.market, self.heat_ref, self.clock = market, heat_ref, clock
+        self.fees = dict(fees or FEES)
         self.cache: dict[str, tuple[float, dict]] = {}
         self.checks: dict[tuple, tuple[int, dict]] = {}       # (coin, tf) -> (last closed candle, its check)
         self.lock = asyncio.Lock()
@@ -496,7 +677,7 @@ class Levels:
             return body
 
     async def _build(self, sym: str, tfs) -> dict:
-        need = sorted(set(tfs) | {"1d", "1w"})
+        need = sorted(set(tfs) | {"1d", "1w"} | {HIGHER[t] for t in tfs if t in HIGHER})
         got = await asyncio.gather(*(self.market.klines(sym, tf) for tf in need), return_exceptions=True)
         kls = {tf: g for tf, g in zip(need, got) if not isinstance(g, BaseException)}
         if not kls:
@@ -525,7 +706,7 @@ class Levels:
         out = {"symbol": sym, "price": price, "time": now, "frames": [], "book": book_src,
                "note": "Confluence of swing pivots, volume profile, EMA 20/50/200, VWAP and its bands, order-book "
                        "walls, previous day/week highs and lows and round numbers. Likelier reaction prices, not "
-                       "certainties; read-only, not advice."}
+                       "certainties; read-only, not advice: nothing here places an order."}
         for tf in tfs:
             kl = kls.get(tf)
             if not kl or len(kl) < 60:
@@ -542,5 +723,8 @@ class Levels:
             c = self.checks.get((sym, tf))
             if c is None or c[0] != kl[-2][0]:                              # the check changes once a candle closes
                 c = self.checks[(sym, tf)] = (kl[-2][0], await asyncio.to_thread(check, kl[:-1], tf))
-            out["frames"].append(read_tf(tf, kl, price, extra, imb, c[1]))
+            out["frames"].append(read_tf(tf, kl, price, extra, imb, c[1],
+                                         higher_range=typical_range(kls.get(HIGHER.get(tf, ""))), fees=self.fees))
+        out["warnings"] = cross_check(out["frames"])
+        out["fees"] = self.fees
         return out

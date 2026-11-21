@@ -320,7 +320,8 @@ class Dashboard:
             if tf is not None and (not isinstance(tf, int) or isinstance(tf, bool)):
                 return web.json_response({"ok": False, "error": "tf must be a whole number of seconds"}, status=400)
             try:
-                rec = await tr.take(body.get("take"), tf, body.get("plan"))
+                side = {"side": body["side"]} if "side" in body else {}    # the heatmap's Entry button (levels)
+                rec = await tr.take(body.get("take"), tf, body.get("plan"), **side)
             except ValueError as e:
                 return web.json_response({"ok": False, "error": str(e)}, status=400)
             except Exception as e:                # noqa: BLE001 - the exchange refused it: say so, never crash
@@ -483,7 +484,9 @@ class Dashboard:
         if kind == "levels":                      # support / resistance per timeframe and a plan (arbbot/levels.py)
             if self.levels is None:
                 from .levels import Levels
-                self.levels = Levels(self.book_market or self.market, heat_ref=self._heatmap)
+                f = self.cfg.fees
+                self.levels = Levels(self.book_market or self.market, heat_ref=self._heatmap,
+                                     fees={"maker": f.futures_maker_bps / 1e4, "taker": f.futures_taker_bps / 1e4})
             try:
                 body = await self.levels.view(q.get("symbol", ""))
             except ValueError as e:
@@ -697,8 +700,9 @@ class Dashboard:
         return web.Response(text=html, content_type="text/html", headers={"Cache-Control": "no-store"})
 
     async def heatmap_page(self, request: web.Request) -> web.Response:
-        """The liquidity heatmap: read-only, no controls."""
-        html = (self.web_dir / "heatmap.html").read_text(encoding="utf-8")
+        """The liquidity heatmap. Its one control is the Levels panel's Entry button, which opens the same trade
+        ticket as the terminal's Trade button (POST /api/signal-trader with the control token, asks first)."""
+        html = (self.web_dir / "heatmap.html").read_text(encoding="utf-8").replace("__TOKEN__", self.token)
         return web.Response(text=html, content_type="text/html", headers={"Cache-Control": "no-store"})
 
     async def snapshot(self, request: web.Request) -> web.Response:

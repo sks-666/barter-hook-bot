@@ -80,15 +80,19 @@ class Zones(unittest.TestCase):
         self.assertEqual([round(z["mid"]) for z in res], [105])
 
 
+def Z(lo, hi, s=70, score=3.0):
+    return {"lo": lo, "hi": hi, "mid": (lo + hi) / 2, "strength": s, "score": score, "why": ["x"]}
+
+
 class Plans(unittest.TestCase):
     def setUp(self):
-        z = lambda lo, hi, s=70: {"lo": lo, "hi": hi, "mid": (lo + hi) / 2, "strength": s, "why": ["x"]}   # noqa: E731
-        self.sup, self.res = [z(98, 99), z(95, 96)], [z(103, 104), z(108, 109)]
+        self.sup, self.res = [Z(98, 99), Z(95, 96)], [Z(103, 104), Z(108, 109)]
 
     def test_long_limit_at_support_stop_under_targets_at_resistances(self):
         p = L.plan("long", 100.0, self.sup, self.res, 2.0)
-        self.assertEqual((p["type"], p["entry"], p["stop"], p["tp1"], p["tp2"]), ("limit", 99, 98 - 0.5, 103, 108))
-        self.assertAlmostEqual(p["rr"], 4 / 1.5, places=2)
+        self.assertEqual((p["status"], p["type"], p["entry"], p["stop"], p["tp1"], p["tp2"]), ("ok", "limit", 99, 98 - 0.5, 103, 108))
+        self.assertAlmostEqual(p["rr"], L.net_rr(99, 97.5, 103, L.FEES), places=2)      # net of fees, under the gross 2.67
+        self.assertLess(p["rr"], p["rr_gross"])
         self.assertTrue(p["ok"])
 
     def test_short_mirror(self):
@@ -96,19 +100,209 @@ class Plans(unittest.TestCase):
         self.assertEqual((p["entry"], p["stop"], p["tp1"], p["tp2"]), (103, 104.5, 99, 96))
 
     def test_low_reward_is_wait(self):
-        p = L.plan("long", 100.0, self.sup, [{"lo": 100.2, "hi": 100.5, "mid": 100.3, "strength": 50, "why": []}], 2.0)
+        p = L.plan("long", 100.0, self.sup, [Z(100.2, 100.5, 50)], 2.0)
         self.assertFalse(p["ok"])
-        self.assertIn("wait", p["why"])
+        self.assertEqual(p["status"], "wait")
 
-    def test_inside_a_zone_long_only_in_its_lower_half(self):
-        z = {"lo": 99, "hi": 101, "mid": 100, "strength": 80, "why": ["x"]}
-        lo = L.plan("long", 99.5, [z, self.sup[1]], self.res, 1.0)
-        self.assertEqual((lo["type"], lo["entry"]), ("market", 99.5))
-        hi = L.plan("long", 100.6, [z, self.sup[1]], self.res, 1.0)
-        self.assertEqual((hi["type"], hi["entry"]), ("limit", 96))      # the upper half: the next support instead
+    def test_inside_a_zone_is_chop_never_a_market_order(self):
+        z = Z(99, 101, 80)
+        for side in ("long", "short"):
+            p = L.plan(side, 99.5, [z, self.sup[1]], [z] + self.res, 1.0)
+            self.assertEqual(p["status"], "chop")
+            self.assertNotIn("entry", p)
 
     def test_no_zone(self):
         self.assertFalse(L.plan("long", 100.0, [], self.res, 1.0)["ok"])
+
+    def test_net_rr_fees(self):
+        # maker in 0.02%, maker out at the TP, taker 0.05% at the stop
+        self.assertAlmostEqual(L.net_rr(100, 99, 102, {"maker": 0, "taker": 0}), 2.0)
+        self.assertAlmostEqual(L.net_rr(100, 99, 102, L.FEES), (2 - 0.02 - 0.0204) / (1 + 0.02 + 0.0495))
+
+
+P = 58_962.1                                                   # the snapshot's price
+
+
+class Issue1MinStopAndFees(unittest.TestCase):
+    def test_5m_stop_widened_to_half_a_15m_candle_then_skip_fees(self):
+        # 5m short: R1 58,975-59,014.5, ATR 50 -> the zone stop would be 52 pts (0.09%); half a 15m candle is 118
+        res = [Z(58_975.0, 59_014.5)]
+        sup = [Z(58_700.0, 58_750.0), Z(58_300.0, 58_350.0)]
+        self.assertAlmostEqual(L.plan("short", P, sup, res, 50.0)["risk_pts"], 52.0)
+        ms = L.min_stop(50.0, 236.0)
+        self.assertEqual(ms, 118.0)                                 # max(1 x ATR 50, 0.5 x 236)
+        p = L.plan("short", P, sup, res, 50.0, ms)
+        self.assertAlmostEqual(p["risk_pts"], 118.0)
+        fee = 58_975.0 * 0.0002 + (58_975.0 + 118) * 0.0005         # 41.3 pts = 35% of the risk
+        self.assertAlmostEqual(p["fee_share"], round(fee / 118, 3))
+        self.assertEqual(p["status"], "skip-fees")
+        self.assertIsNone(p["entry"])
+        self.assertFalse(p["ok"])
+
+    def test_min_stop_from_the_atr_when_bigger(self):
+        self.assertEqual(L.min_stop(300.0, 400.0), 300.0)
+        self.assertEqual(L.min_stop(300.0, None), 300.0)
+
+    def test_typical_range_skips_the_forming_candle(self):
+        kl = [[i, 0, 10 + i % 2, 0, 0, 0, 0, 0] for i in range(10)] + [[99, 0, 1e9, 0, 0, 0, 0, 0]]
+        self.assertIn(L.typical_range(kl, 10), (10, 11))
+
+    def test_1h_min_stop_and_tp_under_net_1_5_dropped(self):
+        res = [Z(59_314.4, 59_400.0)]
+        sup = [Z(58_500.0, 58_600.0), Z(58_000.0, 58_100.0)]
+        p = L.plan("short", P, sup, res, 300.0, L.min_stop(300.0, 900.0))
+        self.assertAlmostEqual(p["stop"], 59_314.4 + 450)           # min stop 450 beats the zone's 59,475
+        self.assertEqual(p["status"], "ok")
+        self.assertEqual(p["tp1"], 58_100.0)                        # 58,600 is only 1.40 net: dropped
+        self.assertEqual([round(d["rr"], 2) for d in p["tps_dropped"]], [1.40])
+        self.assertGreaterEqual(p["rr"], L.MIN_RR)
+        self.assertIsNone(p["tp2"])
+
+
+class Issue2Chop(unittest.TestCase):
+    def test_15m_same_zone_both_sides_is_chop(self):
+        z = Z(58_808.8, 59_013.3)
+        lp, sp = L.plan("long", P, [z], [z], 120.0), L.plan("short", P, [z], [z], 120.0)
+        self.assertEqual((lp["status"], sp["status"]), ("chop", "chop"))
+        v = L.verdict(P, [z], [z], lp, sp, sp, None)               # the lean said short: still no trade
+        self.assertEqual(v["status"], "chop")
+        self.assertIn("chop / no trade", v["why"])
+        self.assertNotIn("entry", v)
+
+    def test_overlapping_support_and_resistance_is_chop(self):
+        s, r = Z(58_800.0, 58_970.0), Z(58_960.0, 59_050.0)
+        v = L.verdict(P, [s], [r], {"status": "ok"}, {"status": "ok"}, {"side": "short", "status": "ok"}, None)
+        self.assertEqual(v["status"], "chop")
+
+
+class Issue3StopAndTargets(unittest.TestCase):
+    def test_15m_stop_6_pts_before_r2_moves_past_r2(self):
+        res = [Z(58_975.0, 59_040.0), Z(59_089.0, 59_150.0)]
+        sup = [Z(57_800.0, 57_900.0)]
+        p = L.plan("short", P, sup, res, 173.2, 100.0)             # the zone stop: 59,040 + 43.3 = 59,083.3
+        self.assertAlmostEqual(p["stop"], 59_150.0 + 43.3)
+        self.assertEqual(p["stop_moved_past"], ["R2"])
+
+    def test_stop_clear_of_the_next_zone_stays(self):
+        res = [Z(58_975.0, 59_040.0), Z(59_300.0, 59_350.0)]
+        p = L.plan("short", P, [Z(57_800.0, 57_900.0)], res, 173.2, 100.0, {"maker": 0.0, "taker": 0.0})
+        self.assertAlmostEqual(p["stop"], 59_083.3)
+        self.assertEqual(p["stop_moved_past"], [])
+
+    def test_targets_before_the_opposing_level(self):
+        p = L.plan("long", 100.0, [Z(98, 99)], [Z(103, 104), Z(108, 109)], 2.0)
+        self.assertEqual((p["tp1"], p["tp2"]), (103, 108))          # the near (lower) edge of each resistance
+
+
+def CHK(sh=None, ps=None, sn=0, psn=0, rh=None, pr=None, rn=0, prn=0):
+    return {"support_held": sh, "plain_support_held": ps, "support_n": sn, "plain_support_n": psn,
+            "resistance_held": rh, "plain_resistance_held": pr, "resistance_n": rn, "plain_resistance_n": prn}
+
+
+class Issue5EdgeGate(unittest.TestCase):
+    def setUp(self):
+        self.lp = L.plan("long", 100.0, [Z(98, 99)], [Z(103, 104), Z(108, 109)], 2.0)
+
+    def v(self, chk):
+        return L.verdict(100.0, [Z(98, 99)], [Z(103, 104)], self.lp, {"status": "wait"}, self.lp, chk)
+
+    def test_15m_support_50_vs_70_no_edge(self):
+        v = self.v(CHK(50, 70, 12, 20))
+        self.assertEqual(v["status"], "no edge")
+        self.assertFalse(v["ok"])
+        self.assertTrue(any("no edge" in f for f in v["flags"]))
+        self.assertTrue(any("12 touches" in f for f in v["flags"]))      # < 30: unreliable
+
+    def test_1h_support_59_vs_72_no_edge(self):
+        self.assertEqual(self.v(CHK(59, 72, 40, 45))["status"], "no edge")
+
+    def test_needs_5_points(self):
+        self.assertEqual(self.v(CHK(54, 50, 40, 40))["status"], "no edge")
+        v = self.v(CHK(55, 50, 40, 40))
+        self.assertEqual((v["status"], v["flags"]), ("ok", []))
+        self.assertEqual((v["edge"]["n"], v["edge"]["plain_n"]), (40, 40))
+
+    def test_no_baseline_no_edge(self):
+        self.assertEqual(self.v(CHK(80, None, 40, 0))["status"], "no edge")
+
+
+class Issue6Transparency(unittest.TestCase):
+    def test_1h_entry_zone_distance_and_fill(self):
+        p = L.plan("short", P, [Z(58_500.0, 58_600.0), Z(58_000.0, 58_100.0)], [Z(59_314.4, 59_400.0, 66, 2.4)], 300.0, 300.0)
+        z = p["zone"]
+        self.assertEqual((z["name"], z["lo"], z["hi"], z["score"], z["strength"]), ("R1", 59_314.4, 59_400.0, 2.4, 66))
+        self.assertTrue(z["lo"] <= p["entry"] <= z["hi"])
+        self.assertAlmostEqual(p["dist_pts"], 352.3, places=1)
+        self.assertAlmostEqual(p["dist_pct"], 0.598, places=3)
+        self.assertEqual(p["fill"], "fills only if price rallies +0.60% to 59314.4")
+
+
+def snapshot_frames():
+    """The 2026-11-21 snapshot's five timeframes at 58,962.1, rebuilt from its numbers."""
+    fr = []
+    # 5m: the lean is short; the stop is widened to half a 15m candle -> the fees are 35% of the risk
+    sup5, res5 = [Z(58_700.0, 58_750.0)], [Z(58_975.0, 59_014.5)]
+    lp, sp = L.plan("long", P, sup5, res5, 50.0, 118.0), L.plan("short", P, sup5, res5, 50.0, 118.0)
+    fr.append({"tf": "5m", "rsi": 41.0, "divergence": 0, "plan": L.verdict(P, sup5, res5, lp, sp, sp, None)})
+    # 15m: support and resistance are the same zone, the price inside it
+    z = Z(58_808.8, 59_013.3)
+    lp, sp = L.plan("long", P, [z], [z], 120.0, 236.0), L.plan("short", P, [z], [z], 120.0, 236.0)
+    fr.append({"tf": "15m", "rsi": 38.0, "divergence": 0, "plan": L.verdict(P, [z], [z], lp, sp, sp, None)})
+    # 1h: a short limit at R1, the stop at least 1 ATR (300)
+    sup1, res1 = [Z(58_500.0, 58_600.0), Z(58_000.0, 58_100.0)], [Z(59_314.4, 59_400.0)]
+    sp = L.plan("short", P, sup1, res1, 300.0, 300.0)
+    fr.append({"tf": "1h", "rsi": 35.0, "divergence": 0,
+               "plan": L.verdict(P, sup1, res1, {"status": "wait"}, sp, sp, CHK(rh=70, pr=55, rn=40, prn=40))})
+    # 4h: RSI 24.6 with a bullish divergence; its short entry 59,732.9 is above the 1h stop
+    sup4, res4 = [Z(57_000.0, 57_400.0)], [Z(59_732.9, 59_900.0)]
+    sp = L.plan("short", P, sup4, res4, 700.0, 900.0)
+    fr.append({"tf": "4h", "rsi": 24.6, "divergence": 1,
+               "plan": L.verdict(P, sup4, res4, {"status": "wait"}, sp, sp, CHK(rh=62, pr=50, rn=35, prn=35))})
+    # 1d: RSI 17.5, no lean
+    fr.append({"tf": "1d", "rsi": 17.5, "divergence": 0,
+               "plan": L.verdict(P, [Z(55_000.0, 56_000.0)], [Z(61_000.0, 62_000.0)], {"status": "wait"}, {"status": "wait"}, None, None)})
+    return fr
+
+
+class Issue4CrossTimeframe(unittest.TestCase):
+    def test_sequence_conflict_counter_trend_and_one_position(self):
+        fr = snapshot_frames()
+        head = L.cross_check(fr)
+        h1, h4 = fr[2]["plan"], fr[3]["plan"]
+        self.assertAlmostEqual(h1["stop"], 59_614.4)
+        self.assertTrue(any(f.startswith("sequence conflict") and "4h entry 59732.9" in f for f in h1["flags"]))
+        self.assertTrue(any(f.startswith("sequence conflict") and "1h plan is stopped" in f for f in h4["flags"]))
+        ct4 = [f for f in h4["flags"] if f.startswith("counter-trend")]
+        self.assertEqual(ct4, ["counter-trend: 1d RSI 17.5 oversold against this short"])
+        ct1 = next(f for f in h1["flags"] if f.startswith("counter-trend"))
+        for bit in ("4h RSI 24.6 oversold", "4h bull divergence", "1d RSI 17.5 oversold"):
+            self.assertIn(bit, ct1)
+        self.assertEqual(len(head), 1)
+        worst = h1["risk_pct"] + h4["risk_pct"]
+        self.assertTrue(head[0].startswith("2 plans short (1h, 4h) = one position; combined worst-case loss = "
+                                           f"{worst:.2f}%"))
+
+    def test_no_line_for_a_single_plan(self):
+        fr = snapshot_frames()[:3]
+        self.assertEqual(L.cross_check(fr), [])
+
+
+class Acceptance(unittest.TestCase):
+    def test_snapshot_verdicts(self):
+        fr = snapshot_frames()
+        L.cross_check(fr)
+        st = {f["tf"]: f["plan"] for f in fr}
+        self.assertEqual(st["5m"]["status"], "skip-fees")
+        self.assertIsNone(st["5m"]["entry"])
+        self.assertEqual(st["15m"]["status"], "chop")
+        self.assertEqual((st["1h"]["status"], st["1h"]["type"]), ("ok", "limit"))
+        self.assertEqual(st["1h"]["zone"]["name"], "R1")
+        self.assertIn("fills only if price rallies", st["1h"]["fill"])
+        self.assertTrue(any(f.startswith("counter-trend") for f in st["4h"]["flags"]))
+        self.assertTrue(any(f.startswith("sequence conflict") for f in st["4h"]["flags"]))
+        self.assertEqual(st["1d"]["status"], "wait")
+        for f in fr:                                                 # never a market order
+            self.assertNotEqual(f["plan"].get("type"), "market")
 
 
 class Book(unittest.TestCase):
@@ -143,7 +337,9 @@ class ReadAndCheck(unittest.TestCase):
             self.assertIn(k, f)
         self.assertTrue(all(z["lo"] <= f["price"] for z in f["supports"]))
         self.assertTrue(all(z["hi"] >= f["price"] for z in f["resistances"]))
-        if f["plan"]:
+        self.assertIn(f["plan"]["status"], ("ok", "no edge", "chop", "skip-fees", "wait"))
+        self.assertGreaterEqual(f["min_sl"], f["atr"])
+        if f["plan"]["status"] == "ok":
             self.assertTrue(f["plan"]["ok"])
 
     def test_candidates_never_see_the_future(self):
@@ -183,6 +379,8 @@ class View(unittest.TestCase):
         v = asyncio.run(lv.view("BTCUSDT"))
         self.assertEqual([f["tf"] for f in v["frames"]], list(L.TIMEFRAMES))
         self.assertEqual(v["book"], "snapshot")
+        self.assertIn("warnings", v)
+        self.assertIn("not advice", v["note"])
         n = m.calls
         asyncio.run(lv.view("BTCUSDT"))
         self.assertEqual(m.calls, n)                                        # cached

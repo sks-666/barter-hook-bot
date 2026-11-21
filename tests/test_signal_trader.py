@@ -170,6 +170,38 @@ class Trader(unittest.IsolatedAsyncioTestCase):
                 await t.take("SOLUSDT", plan=bad)
         self.assertEqual(self.ticket.sent, [])
 
+    async def test_the_levels_entry_button_sends_your_limit_with_no_whale_signal(self):
+        self.desk.rows = []                                      # no whale signal for the coin at all
+        t = self.make(max_usd=1000)
+        plan = dict(source="levels", tf="1h", type="limit", entry=103.5, stop=105.0, tp1=99.0, tp2=97.0,
+                    size_usd=50, leverage=3, wait_s=1800)
+        rec = await t.take("SOLUSDT", 3600, plan, "short")
+        o = self.ticket.sent[0]
+        self.assertEqual((o["side"], o["type"], o["price"], o["sl"], o["tp"]), ("sell", "limit", 103.5, 105.0, 97.0))
+        self.assertEqual((rec["status"], rec["source"], rec["type"], rec["tp1"]), ("waiting", "levels", "levels", 99.0))
+
+    async def test_a_levels_plan_is_limit_only_and_needs_its_side(self):
+        t = self.make(max_usd=1000)
+        lim = dict(source="levels", type="limit", entry=99.0, stop=97.0, tp2=104.0)
+        with self.assertRaisesRegex(ValueError, "side"):
+            await t.take("SOLUSDT", 3600, lim, None)
+        with self.assertRaisesRegex(ValueError, "limit order only"):
+            await t.take("SOLUSDT", 3600, dict(lim, type="market"), "long")
+        with self.assertRaises(ValueError):                      # a long's stop above its entry
+            await t.take("SOLUSDT", 3600, dict(lim, stop=100.0), "long")
+        self.assertEqual(self.ticket.sent, [])
+
+    async def test_a_levels_trade_is_not_closed_by_a_whale_signal_flip(self):
+        self.desk.rows = [row(bias="short", conf=90)]            # the whale signal says SHORT
+        t = self.make(max_usd=1000)
+        await t.take("SOLUSDT", 3600, dict(source="levels", type="limit", entry=99.0, stop=97.0, tp2=104.0,
+                                           size_usd=50), "long")
+        self.ticket.pos["SOLUSDT"] = 0.5                         # the limit filled
+        await t.step()
+        self.assertIn("SOLUSDT", t.s["open"])
+        await t.step()
+        self.assertEqual(self.ticket.closed, [])                 # still open: only its stop, targets, max hold or you
+
     async def test_a_trade_liquidated_before_its_stop_is_refused(self):
         t = self.make(max_usd=100)
         t.set_size_usd(30)

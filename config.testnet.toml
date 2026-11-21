@@ -23,6 +23,7 @@ ws_streams_per_conn = 40          # streams per WebSocket connection (keeps URLs
 
 [fees]                            # basis points of notional, per leg, per fill
 futures_taker_bps = 5.0           # USD-M VIP0 taker 0.05%
+futures_maker_bps = 2.0           # USD-M VIP0 maker 0.02% (the levels plans' limit entries and take-profits)
 spot_taker_bps = 10.0             # spot VIP0 taker 0.10% (7.5 with BNB discount)
 slippage_bps = 1.0                # assumed price slippage per fill
 

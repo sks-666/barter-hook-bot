@@ -798,17 +798,43 @@ Strength 0–100.
 * **RSI 14 is not a level:** it sets the lean with price vs EMA 50 / 200, VWAP and the book's imbalance. The plan does
   not short into a strong support while RSI is under 30 (or buy into a strong resistance over 70). An oversold coin at
   a support shows **long (bounce)**: against the trend, and labelled so.
-* **The plan** (dashed lines on the chart): long from the nearest support (a limit at its top, or now when the price is
-  in its lower half), stop 0.25 ATR under the zone, TP1 at the nearest resistance, TP2 at the next; short is the
-  mirror. Under 1.5 reward:risk it says **wait**. The terminal's ticket still sets your size and leverage.
-* **Held vs plain** (honest check): a walk-forward test over each timeframe's last 160 candles. When the price came back
-  to the nearest support (resistance) zone, did it move 1 ATR away before closing 0.5 ATR through? Shown next to a
-  plain level 1 ATR away under the same rules: green when the zones did better than that. Candles only (the book has no
-  history). On BTC in a falling market (2026-11-20) supports held 53–62% against 50–86% for plain levels, resistances
-  71–93% against 59–94%: **no method predicts levels perfectly**; read the check before trusting a zone.
+* **The plan** (dashed lines on the chart), per timeframe one of:
+  * **chop / no trade**: the price is inside a zone, or the nearest support and resistance overlap. No entry in the
+    middle of a zone, ever.
+  * **plan**: a **limit** entry at the zone's near edge (top of a support for a long, bottom of a resistance for a
+    short), never a market order. The panel shows which zone (S1 / R1…), its score, the distance in points and %, and
+    the fill condition ("fills only if price rallies +0.60%"). The stop sits beyond the zone's far edge + 0.25 ATR, at
+    least **max(1 × ATR(14), ½ the next timeframe's typical candle)** away, and is moved past the next zone if it would
+    sit inside or just short of it. Targets sit at the near edge of the next opposing zones; a target under **1.5 net
+    R:R** is dropped.
+  * **SKIP – fees**: the round-trip fees are over 20% of the risk (no entry shown). Fees come from `[fees]` in the
+    config: `futures_maker_bps` (default 2 = 0.02%) for the limit entry and targets, `futures_taker_bps` (5 = 0.05%) for
+    the stop. All R:R shown is **net** of them.
+  * **no edge**: a plan whose zones did not hold at least 5 points more often than plain levels (below). Shown, not
+    ranked as tradeable.
+  * **wait**: no clear lean, no zone, or no target with 1.5 net R:R.
+* **Across timeframes** (lines above the table and ⚠ under a plan): a **sequence conflict** when one plan's entry lies
+  past another's stop (that one is stopped before this one fills); **counter-trend** when a higher timeframe has RSI under
+  30 / over 70 or a divergence against the plan; and "N plans short = one position; combined worst-case loss = X%"
+  (same-direction plans are one correlated bet).
+* **Zone hold % vs plain %** (honest check): a walk-forward test over each timeframe's last 160 candles. When the price
+  came back to the nearest support (resistance) zone, did it move 1 ATR away before closing 0.5 ATR through? Next to it,
+  a plain price 1 ATR away under the same rules, and **n** = touches for each. A zone needs +5 points over plain or it
+  is **no edge**; ⚠ marks fewer than 30 touches (unreliable). Candles only (the book has no history). On BTC in a
+  falling market (2026-11-20/21) supports held 50–63% against 70–88% for plain levels: **no method predicts levels
+  perfectly**; read the check before trusting a zone.
+* **Entry button** (on a plan, when the bot runs with `--signal-button` or the testnet auto-trader): opens the same
+  trade ticket as the terminal's ▶ Trade it, filled with the plan's levels, **limit only**. You check and change
+  every number, then Confirm; it goes through the Trade button's path with all its limits (kill switch, daily loss, most
+  open trades, liquidation before the stop, margin). A levels trade is closed by its stop, its targets, the maximum
+  hold of its timeframe (auto close on) or you, never by a whale-signal flip. The Levels engine itself places nothing.
+* **Backtest** (a report, not tuning): `.venv/bin/python scripts/levels_backtest.py --fetch` replays the last N
+  candles per timeframe from `data/klines` (`--symbol`, `--bars`, `--tf`, `--with-no-edge`, `--out report.md`) and
+  prints fill rate, win rate, average net R and max adverse excursion. Stop first when a candle touches both; no book
+  walls (no history).
 * **Walls need the recording:** the 1000-level snapshot reaches only about ±0.2% on BTC, so opening Levels starts the
   heatmap recording of the coin; walls fill in over minutes (the panel says `book: heatmap walls` once they do).
-* Read-only, refreshed every 20 s; nothing here trades. Not advice.
+* Read-only, refreshed every 20 s; the levels engine never trades (only your Confirm in the ticket does). Not advice.
 
 **Account reads (testnet and mainnet order tickets):** the bot follows its futures account over Binance's user-data
 WebSocket (a listen key): every fill, order and position change is pushed and triggers one read; otherwise it reads

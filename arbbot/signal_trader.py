@@ -429,7 +429,8 @@ class SignalTrader:
                 continue
             await self._breakeven(sym, m)
             row = rows.get(sym)
-            flipped = (row and row["bias"] not in ("wait", "long" if m["side"] == "buy" else "short")
+            flipped = (m.get("source") != "levels"                     # a levels trade ignores the whale signal
+                       and row and row["bias"] not in ("wait", "long" if m["side"] == "buy" else "short")
                        and row["confidence"] >= self.min_conf)
             why = ("signal turned " + row["bias"].upper()) if flipped else (
                 "held the maximum time" if now_ms - m["opened_ms"] >= self._max_hold_of(m) * 1000 else "")
@@ -595,12 +596,18 @@ class SignalTrader:
             raise ValueError(f"{key} must be a price above 0")
         return float(v)
 
-    async def take(self, sym: str, window_s: float | None = None, plan: dict | None = None) -> dict:
+    async def take(self, sym: str, window_s: float | None = None, plan: dict | None = None,
+                   side: str | None = None) -> dict:
         """Open the coin's signal now because YOU said so (the terminal's Trade button): the same entry, stop, TP1, TP2,
         sizing, leverage and exits as an automatic trade, read fresh for the timeframe given (the auto-trader's when
         None). It may take a NO TRADE verdict or one below the confidence bar (you decided), and works with automatic
         entries off; the safety limits still hold: kill switch / rate-limit pause, daily loss, most open trades, a coin
-        already held, a signal with no side or no valid targets. Returns the trade's record; ValueError says why not."""
+        already held, a signal with no side or no valid targets. Returns the trade's record; ValueError says why not.
+
+        A plan with "source": "levels" is the heatmap's Entry button: a support / resistance plan (arbbot/levels.py)
+        YOU checked in the ticket. It needs no whale signal: `side` ("long" / "short") and your levels are the trade,
+        a LIMIT entry only (levels never enter at market), the same limits and exchange stop / targets; it is closed
+        by its stop, its targets, the maximum hold of its timeframe or you, never by a whale-signal flip."""
         sym = str(sym or "").upper()
         w = float(window_s) if window_s else self.window_s
         if w not in WINDOWS.values():
@@ -617,6 +624,21 @@ class SignalTrader:
                 raise ValueError(f"the auto-trader already holds {sym}")
             if sym in set(self.ticket.owned()) | set(self.ticket.arb_symbols()) or self.ticket.position(sym) != 0:
                 raise ValueError(f"{sym} already has a position on the {self.venue} account")
+            if isinstance(plan, dict) and plan.get("source") == "levels":
+                if side not in ("long", "short"):
+                    raise ValueError("a levels plan needs its side: long or short")
+                if plan.get("type", "limit") != "limit":
+                    raise ValueError("a levels plan enters with a limit order only (never at market)")
+                p = self._plan(plan, side == "long")
+                tf = str(plan.get("tf") or "")[:4]
+                r = dict(symbol=sym, bias=side, entry=p["entry"], stop=p["stop"], tp1=p["tp1"], target=p["tp2"],
+                         mark=None, score=0.0, confidence=0, quality=None, source="levels",
+                         signal_type="levels", signal_type_name=f"S/R levels {tf}".strip())
+                await self._open(sym, r, int(self.clock() * 1000), window_s=w, manual=True, plan=p)
+                self.s["cooldown"].pop(sym, None)
+                self._save()
+                rec = self.s["open"].get(sym) or self.s["pending"].get(sym) or {}
+                return dict(rec, symbol=sym, status="open" if sym in self.s["open"] else "waiting")
             view = await self.desk.view(w, sym)
             r = next((x for x in view["rows"] if x["symbol"] == sym), None)
             if r is None:
@@ -682,7 +704,7 @@ class SignalTrader:
         rec = dict(side=side, entry=o.get("filled_px") or ref, stop=stop, target=target, score=r["score"],
                    confidence=r["confidence"], risk_usd=qty * abs(ref - stop), order_id=o.get("id"),
                    window_s=window_s or self.window_s, manual=manual or None, leverage=getattr(self.ticket, "leverage", {}).get(sym) or lev,
-                   your_levels=True if plan is not None else None,
+                   your_levels=True if plan is not None else None, source=r.get("source"),
                    tp1=tp1, quality=(r.get("quality") or {}).get("quality"),
                    type=r.get("signal_type"), type_name=r.get("signal_type_name"),
                    regime=((r.get("quality") or {}).get("regime") or {}).get("name"))

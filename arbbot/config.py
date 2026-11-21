@@ -31,6 +31,7 @@ class FeesCfg:
     futures_taker_bps: float = 5.0
     spot_taker_bps: float = 10.0
     slippage_bps: float = 1.0
+    futures_maker_bps: float = 2.0      # USD-M regular maker 0.02%: limit entries and limit take-profits (levels plans)
 
 
 @dataclass

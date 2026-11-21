@@ -88,7 +88,31 @@
   .lvp tr[data-tf] { cursor: pointer; }
   .lvp .u { color: var(--pos); } .lvp .d { color: var(--neg); } .lvp .m { color: var(--muted); } .lvp .s { display: block; color: var(--faint); font-size: 10px; }
   .lvp .note { padding: 6px 10px; color: var(--faint); font-size: 10.5px; line-height: 1.5; white-space: normal; }
-  .lvp.min table, .lvp.min .note { display: none; }
+  .lvp.min table, .lvp.min .note, .lvp.min .wl { display: none; }
+  .lvp .w { color: var(--amber); } .lvp .s.fl { color: var(--amber); }
+  .lvp .wl { padding: 3px 10px; color: var(--amber); font-size: 11px; border-bottom: 1px solid var(--grid); white-space: normal; }
+  .lv-entry { margin-left: 6px; padding: 0 8px; border: 1px solid currentColor; font-size: 11px; font-weight: 700; }
+  .lv-entry.u { color: var(--pos); } .lv-entry.d { color: var(--neg); }
+  .tk-back { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; padding: 12px; z-index: 40; }
+  .tk-back[hidden] { display: none; }
+  .tk { background: var(--pop); border: 1px solid var(--line); border-radius: 8px; padding: 0 14px 12px; width: min(720px, 100%); max-height: calc(100% - 24px); overflow: auto; }
+  .tk h3 { margin: 6px 0 8px; font-size: 15px; } .tk .up { color: var(--pos); } .tk .dn { color: var(--neg); } .tk .mut { color: var(--muted); }
+  .tk-top { margin: 0 -14px 8px; padding: 5px 14px; font-weight: 700; background: var(--panel-2); color: var(--muted); border-radius: 8px 8px 0 0; }
+  .tk-top.real { background: var(--neg); color: #fff; }
+  .tk-now { font-size: 12px; margin-bottom: 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .tk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin-bottom: 8px; }
+  .tk-f { display: grid; gap: 2px; font-size: 11px; color: var(--muted); }
+  .tk-f input, .tk-f select { font-size: 13px; color: var(--text); background: var(--bg); border: 1px solid var(--line); padding: 4px 6px; width: 100%; }
+  .tk-f i { font-style: normal; font-size: 10px; }
+  .tk-calc { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); margin-bottom: 8px; }
+  .tk-calc > div { background: var(--panel-2); padding: 4px 8px; display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
+  .tk-calc span { color: var(--muted); } .tk-calc b { text-align: right; } .tk-calc i { font-style: normal; font-weight: 400; color: var(--muted); }
+  .tk-warn { font-size: 11.5px; line-height: 1.5; margin-bottom: 8px; } .tk-warn .w { color: var(--amber); }
+  .tk-btns { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+  .tk-btns button { padding: 6px 12px; border: 1px solid var(--line); color: var(--text); }
+  .tk-btns #tk-go { font-weight: 700; } .tk-btns #tk-go.up { background: var(--pos); color: #000; } .tk-btns #tk-go.dn { background: var(--neg); color: #fff; }
+  .tk-btns #tk-go:disabled { opacity: .5; cursor: not-allowed; }
+  .tk-msg { font-size: 12px; margin-top: 6px; }
   @media (max-width: 760px) { .lvp { max-width: calc(100% - 20px); bottom: 30px; } }
   @media (max-width: 760px) { .hide-sm { display: none; } #sym { width: 84px; } }
 </style>
@@ -425,7 +449,7 @@ function niceTicks(lo, hi, count) {
 }
 
 // ---- support / resistance levels (/api/market/levels, arbbot/levels.py) ------------------------------------------------
-const SR = { d: null, err: "", busy: false, sym: "" };
+const SR = { d: null, err: "", busy: false, sym: "", auto: null, accts: null, brk: null };
 const LV_TF = { "1m": "5m", "5m": "5m", "15m": "15m", "1h": "1h", "4h": "4h" };     // the chart's timeframe -> its levels
 async function loadLevels() {
   if (!OPT.levels || SR.busy || document.hidden) return;
@@ -452,29 +476,193 @@ function renderLevels() {
     `<span class="sp"></span><button type="button" data-lv-min title="${OPT.lvMin ? "Show the table" : "Hide the table (the zones stay on the chart)"}">${OPT.lvMin ? "▴" : "▾"}</button></div>`;
   if (!d) { el.innerHTML = head; return; }
   const zs = (z, k) => z ? `<span class="${k}">${px(z.lo)}–${px(z.hi)}</span><span class="s">${z.strength} · ${esc(z.why.slice(0, 2).join(", "))}</span>` : `<span class="m">—</span>`;
-  const plan = f => { const p = f.plan;
-    if (!p) { const why = [f.long, f.short].map(x => x.ok ? null : x.why).filter(Boolean)[0] || ""; return `<span class="m">wait</span><span class="s">${esc(f.lean === "neutral" ? "no clear lean" : "R:R too small / no zone")}</span>`; }
-    const c = p.side === "long" ? "u" : "d";
-    return `<span class="${c}">${p.side === "long" ? "▲ LONG" : "▼ SHORT"}</span> ${p.type} ${px(p.entry)}` +
-      `<span class="s">SL <span class="d">${px(p.stop)}</span> (${pct(p.stop, p.entry)}) · TP1 <span class="u">${px(p.tp1)}</span> · TP2 <span class="u">${px(p.tp2)}</span> · R:R ${p.rr} / ${p.rr2}</span>`; };
-  const chk = c => { const f = (h, pl, n) => h == null ? "—" : `<span class="${pl != null && h > pl ? "u" : pl != null && h < pl ? "d" : ""}">${h}%</span><span class="m">/${pl ?? "—"}</span>`;
-    return `S ${f(c.support_held, c.plain_support_held)} · R ${f(c.resistance_held, c.plain_resistance_held)}<span class="s">${c.support_n + c.resistance_n} touches, last ${c.bars} candles</span>`; };
-  el.innerHTML = head + `<table><thead><tr><th>TF</th><th>Lean</th><th title="RSI 14 (Wilder)">RSI</th><th>Support 1</th><th>Resistance 1</th><th>Plan</th>` +
-    `<th title="Walk-forward test on this timeframe's candles: how often the nearest support / resistance held when the price came back, vs a plain level 1 ATR away (the number after /). Green: better than plain.">Held vs plain</th></tr></thead><tbody>` +
+  const STATUS = { chop: "chop / no trade", "skip-fees": "SKIP – fees", wait: "wait" };
+  const plan = f => { const p = f.plan || { status: "wait", why: "" };
+    if (!(p.status === "ok" || p.status === "no edge")) return `<span class="${p.status === "wait" ? "m" : "w"}">${STATUS[p.status] || esc(p.status)}</span><span class="s">${esc(p.why || "")}</span>`;
+    const c = p.side === "long" ? "u" : "d", z = p.zone;
+    const tps = `TP1 <span class="u">${px(p.tp1)}</span>${p.tp2 != null ? ` · TP2 <span class="u">${px(p.tp2)}</span>` : ""}`;
+    const rr = `net R:R ${p.rr}${p.rr2 != null ? " / " + p.rr2 : ""}`;
+    const flags = (p.flags || []).map(x => `<span class="s fl">⚠ ${esc(x)}</span>`).join("");
+    const btn = SR.auto && canControl() ? ` <button type="button" class="lv-entry ${c}" data-entry="${f.tf}" title="Open the trade ticket with this plan's levels (asks first; ${SR.auto.manual_only ? "REAL MONEY" : "testnet"})">Entry</button>` : "";
+    return `${p.status === "no edge" ? `<span class="w">no edge</span> ` : ""}<span class="${c}">${p.side === "long" ? "▲ LONG" : "▼ SHORT"}</span> limit ${px(p.entry)}${btn}` +
+      `<span class="s">at ${esc(z.name)} ${px(z.lo)}–${px(z.hi)} · score ${z.score} · ${p.dist_pts >= 0 ? "+" : "−"}${px(Math.abs(p.dist_pts))} pts (${p.dist_pct >= 0 ? "+" : ""}${p.dist_pct.toFixed(2)}%) · ${esc(p.fill)}</span>` +
+      `<span class="s">SL <span class="d">${px(p.stop)}</span> (${pct(p.stop, p.entry)}) · ${tps} · ${rr} · fees ${(p.fee_share * 100).toFixed(0)}% of risk</span>${flags}`; };
+  const chk = (c, f) => { if (!c) return `<span class="m">—</span>`;
+    const one = (k, h, pl, n, pn) => { if (h == null) return `${k} —`;
+      const ok = pl != null && h - pl >= 5;
+      return `${k} <span class="${ok ? "u" : "d"}">${h}%</span> <span class="m">(n ${n}${n < 30 ? ` <span class="w" title="fewer than 30 touches: unreliable">⚠</span>` : ""})</span> vs ${pl ?? "—"}% <span class="m">(n ${pn ?? "—"})</span>${ok ? "" : ` <span class="w">no edge</span>`}`; };
+    return `${one("S", c.support_held, c.plain_support_held, c.support_n, c.plain_support_n)}<span class="s">${one("R", c.resistance_held, c.plain_resistance_held, c.resistance_n, c.plain_resistance_n)}</span><span class="s">last ${c.bars} candles</span>`; };
+  const warn = (d.warnings || []).map(w => `<div class="wl">⚠ ${esc(w)}</div>`).join("");
+  el.innerHTML = head + warn + `<table><thead><tr><th>TF</th><th>Lean</th><th title="RSI 14 (Wilder)">RSI</th><th>Support 1</th><th>Resistance 1</th><th>Plan</th>` +
+    `<th title="Walk-forward test on this timeframe's own candles. Zone hold %: how often the nearest support (S) / resistance (R) zone held when the price came back to it (moved 1 ATR away before closing 0.5 ATR through). Plain %: the same rules for a plain price 1 ATR away, no confluence. n = touches. A zone needs +5 points over plain, or: no edge.">Zone hold % vs plain %</th></tr></thead><tbody>` +
     d.frames.map(f => `<tr data-tf="${f.tf}" class="${f.tf === LV_TF[H.iv] ? "cur" : ""}" title="${esc(f.bias_why.join(" · "))}"><td>${f.tf}</td>` +
       `<td class="${f.lean.startsWith("long") ? "u" : f.lean.startsWith("short") ? "d" : "m"}">${f.lean}<span class="s">bias ${f.bias > 0 ? "+" : ""}${f.bias}</span></td>` +
       `<td class="${f.rsi >= 70 ? "d" : f.rsi <= 30 ? "u" : ""}">${f.rsi ?? "—"}${f.divergence ? `<span class="s">${f.divergence > 0 ? "bull" : "bear"} div</span>` : ""}</td>` +
-      `<td>${zs(f.supports[0], "u")}</td><td>${zs(f.resistances[0], "d")}</td><td>${plan(f)}</td><td>${chk(f.check)}</td></tr>`).join("") +
-    `</tbody></table><div class="note">${esc(d.note)} Click a row for its timeframe. Zones on the chart: green support, red resistance, brighter = stronger; dashed: the plan.</div>`;
+      `<td>${zs(f.supports[0], "u")}</td><td>${zs(f.resistances[0], "d")}</td><td>${plan(f)}</td><td>${chk(f.check, f)}</td></tr>`).join("") +
+    `</tbody></table><div class="note">${esc(d.note)} Entries are limit orders at a zone's near edge only; SL at least max(1×ATR, ½ the next timeframe's candle); net R:R after fees (maker ${(d.fees?.maker * 100).toFixed(3)}% entry/TP, taker ${(d.fees?.taker * 100).toFixed(3)}% stop). Click a row for its timeframe. Zones on the chart: green support, red resistance, brighter = stronger; dashed: the plan.</div>`;
 }
 $("lvp").addEventListener("click", e => {
   if (e.target.closest("[data-lv-min]")) { OPT.lvMin = !OPT.lvMin; saveOpt(); renderLevels(); return; }
+  const en = e.target.closest("[data-entry]"); if (en) { e.stopPropagation(); tkOpen(en.dataset.entry); return; }
   const tr = e.target.closest("tr[data-tf]"); if (!tr) return;
   const iv = Object.keys(LV_TF).find(k => k !== "1m" && LV_TF[k] === tr.dataset.tf);
   if (iv && iv !== H.iv) document.querySelector(`#ivs [data-iv="${iv}"]`)?.click();
 });
 $("lvp").addEventListener("pointerdown", e => e.stopPropagation());
 $("lvp").addEventListener("wheel", e => e.stopPropagation());
+// ---- the Entry button: the same trade ticket as the terminal's ▶ Trade it, filled with a levels plan ----------------
+// The levels engine (arbbot/levels.py) never places orders. This button only opens a ticket YOU check and confirm; the
+// order goes through the bot's Trade-button path (POST /api/signal-trader {take, tf, side, plan: {source: "levels"}}),
+// with all its limits (kill switch, daily loss, most open trades, liquidation before the stop, margin). Limit only.
+const TOKEN = "__TOKEN__";
+const canControl = () => !TOKEN.startsWith("__");                 // a page not served by the bot has no token
+const TF_SEC = { "5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400 };
+async function loadAuto() {
+  if (!canControl() || SR.auto === false || document.hidden) return;
+  try {
+    const r = await fetch("/api/signal-trader", { cache: "no-store" });
+    SR.auto = r.ok ? await r.json() : r.status === 404 ? false : SR.auto;
+    if (SR.accts !== false) { const a = await fetch("/api/accounts", { cache: "no-store" }); SR.accts = a.ok ? await a.json() : a.status === 404 ? false : SR.accts; }
+    if (!SR.brk) { const b = await fetch("/api/brackets"); if (b.ok) SR.brk = (await b.json()).tiers || {}; }
+  } catch { /* keep the last */ }
+  renderLevels();
+}
+setInterval(loadAuto, 20000); setTimeout(loadAuto, 0);
+const TK = { f: null, timer: null, sending: false };
+const tkNow = () => (LV.sym === H.sym && LV.last) || SR.d?.price || null;
+function tkOpen(tf) {
+  const a = SR.auto, f = SR.d?.frames.find(x => x.tf === tf), p = f?.plan;
+  if (!a || !p || p.entry == null) return;
+  TK.f = f; TK.p = p; TK.long = p.side === "long"; TK.sym = SR.d.symbol;
+  let el = $("tk");
+  if (!el) { el = document.createElement("div"); el.id = "tk"; el.className = "tk-back"; document.body.appendChild(el); }
+  const real = a.manual_only, acct = SR.accts ? SR.accts.label + " account" : (real ? "mainnet account" : "TESTNET");
+  const lv = a.leverage_range || [1, 60], d = Math.abs(p.entry - p.stop) / p.entry;
+  const size = Math.min(a.size_usd || a.risk_usd / d, a.max_usd), wait = Math.round((a.entry_ttl_s || 1800) / 60);
+  const tp1 = p.tp2 != null ? p.tp1 : null, tp2 = p.tp2 != null ? p.tp2 : p.tp1;   // one target: all closes there
+  TK.lv = { entry: p.entry, stop: p.stop, tp1, tp2 };
+  const inp = (id, v, lbl, hint = "") => `<label class="tk-f"><span>${lbl}</span><input id="${id}" type="number" step="any" min="0" value="${v ?? ""}" inputmode="decimal">${hint ? `<i>${hint}</i>` : ""}</label>`;
+  el.innerHTML = `<div class="tk mono" role="dialog" aria-modal="true" aria-labelledby="tk-h">
+    <div class="tk-top ${real ? "real" : ""}">${real ? "⚠ REAL MONEY · " : ""}${esc(acct)}</div>
+    <h3 id="tk-h"><span class="${TK.long ? "up" : "dn"}">${TK.long ? "▲ BUY / LONG" : "▼ SELL / SHORT"}</span> ${esc(TK.sym)}
+      <span class="mut" style="font-size:.8em">· S/R levels ${esc(tf)} · ${p.status === "ok" ? '<b class="up">PLAN OK</b>' : '<b class="dn">NO EDGE</b>'}</span></h3>
+    <div class="tk-now">Price now <b id="tk-now">—</b> <span class="mut">· entry at ${esc(p.zone.name)} ${px(p.zone.lo)}–${px(p.zone.hi)} (score ${p.zone.score}) · ${esc(p.fill)}</span>
+      <button type="button" id="tk-reset" title="Put the plan's levels back">plan levels</button></div>
+    <div class="tk-now"><b>Limit</b>&nbsp;at the entry price only <span class="mut">(levels never enter at market: fills only at that price or better)</span></div>
+    <div class="tk-grid">
+      ${inp("tk-entry", p.entry, "Entry (limit)", "zone's near edge")}
+      ${inp("tk-stop", p.stop, "Stop loss (SL)", "closes all, on Binance")}
+      ${inp("tk-tp1", tp1, "TP1", "half closes · blank = none")}
+      ${inp("tk-tp2", tp2, "TP2 (take profit)", "the rest closes")}
+      ${inp("tk-size", +size.toFixed(2), "Position size $", "at most $" + a.max_usd)}
+      <label class="tk-f"><span>Leverage</span><select id="tk-lev">${Array.from({ length: lv[1] - lv[0] + 1 }, (_, i) => lv[0] + i).map(k => `<option value="${k}"${k === a.leverage ? " selected" : ""}>${k}x</option>`).join("")}</select><i>isolated margin</i></label>
+      ${inp("tk-wait", wait, "Limit waits (min)", "then it is cancelled")}
+    </div>
+    <div id="tk-calc" class="tk-calc"></div>
+    <div id="tk-warn" class="tk-warn"></div>
+    <div class="tk-btns"><button type="button" id="tk-cancel">Cancel</button><button type="button" id="tk-go" class="${TK.long ? "up" : "dn"}">Confirm</button></div>
+    <div id="tk-msg" class="tk-msg" role="status"></div>
+  </div>`;
+  el.hidden = false;
+  el.oninput = tkCalc; el.onchange = tkCalc;
+  el.onclick = ev => { if (ev.target === el || ev.target.id === "tk-cancel") tkClose(); };
+  el.onpointerdown = ev => ev.stopPropagation(); el.onwheel = ev => ev.stopPropagation();
+  $("tk-reset").onclick = () => { const l = TK.lv; $("tk-entry").value = l.entry; $("tk-stop").value = l.stop; $("tk-tp1").value = l.tp1 ?? ""; $("tk-tp2").value = l.tp2; tkCalc(); };
+  $("tk-go").onclick = tkSend;
+  clearInterval(TK.timer); TK.timer = setInterval(tkCalc, 1000);
+  tkCalc();
+  $("tk-stop").focus();
+}
+function tkClose() { clearInterval(TK.timer); TK.f = null; const el = $("tk"); if (el) el.hidden = true; }
+document.addEventListener("keydown", ev => { if (ev.key === "Escape" && TK.f) tkClose(); });
+function tkRead() {
+  const v = id => { const x = $(id).value.trim(); return x === "" ? null : Number(x); };
+  return { type: "limit", entry: v("tk-entry"), stop: v("tk-stop"), tp1: v("tk-tp1"), tp2: v("tk-tp2"), size_usd: v("tk-size"),
+           leverage: Number($("tk-lev").value), wait_s: v("tk-wait") != null ? v("tk-wait") * 60 : null };
+}
+function tkCalc() {
+  if (!TK.f || !$("tk-calc")) return;
+  if (!SR.auto) {                                                   // the bot's Trade button went away: nothing to send
+    $("tk-calc").innerHTML = ""; $("tk-warn").innerHTML = `<div class="dn">✕ This bot has no Trade button right now (run mainnet.sh with --signal-button).</div>`;
+    const go = $("tk-go"); go.disabled = true; go.textContent = "Not available"; return;
+  }
+  const a = SR.auto, L = TK.long, sg = L ? 1 : -1, now = tkNow(), p = tkRead(), E = p.entry, errs = [], warns = [];
+  const fz = SR.d?.fees || { maker: 0.0002, taker: 0.0005 };
+  $("tk-now").textContent = now ? px(now) : "—";
+  const bad = x => x == null || !(x > 0);
+  if (bad(E)) errs.push("Give an entry price.");
+  if (bad(p.stop)) errs.push("Give a stop loss.");
+  if (bad(p.tp2)) errs.push("Give TP2.");
+  if (!errs.length) {
+    if (sg * (E - p.stop) <= 0) errs.push(`The stop must be ${L ? "below" : "above"} the entry for a ${L ? "LONG" : "SHORT"}.`);
+    if (sg * (p.tp2 - E) <= 0) errs.push(`TP2 must be ${L ? "above" : "below"} the entry.`);
+    if (p.tp1 != null && (sg * (p.tp1 - E) <= 0 || sg * (p.tp2 - p.tp1) < 0)) errs.push("TP1 must be between the entry and TP2.");
+  }
+  if (bad(p.size_usd) || p.size_usd < 5) errs.push("The position size must be at least $5 (Binance's smallest on most coins).");
+  let html = "";
+  if (!errs.length) {
+    const pos = Math.min(p.size_usd, a.max_usd), q = pos / E, lev = p.leverage;
+    if (p.size_usd > a.max_usd) warns.push(`Size capped at $${a.max_usd} (the per-order limit).`);
+    const tiers = SR.brk?.[TK.sym] || [[Infinity, 0.01, 0, 20]], coinMax = tiers[0][3];
+    if (lev > coinMax) errs.push(`${TK.sym} allows at most ${coinMax}x leverage.`);
+    const [, mmr, cum] = tiers.find(t => pos <= t[0]) || tiers[tiers.length - 1];
+    const m = pos / lev, liq = L ? Math.max(0, (m + cum - q * E) / (q * mmr - q)) : (m + cum + q * E) / (q * mmr + q);
+    const liqFirst = L ? liq >= p.stop : liq <= p.stop;
+    if (liqFirst) errs.push(`Liquidated at ${px(liq)} BEFORE the stop ${px(p.stop)}: lower the leverage or move the stop closer.`);
+    const feeLoss = q * (E * fz.maker + p.stop * fz.taker), risk = q * Math.abs(E - p.stop) + feeLoss;   // maker in, taker at the stop
+    const half = p.tp1 != null ? 0.5 : 0;
+    const win1 = p.tp1 != null ? q * half * (Math.abs(p.tp1 - E) - E * fz.maker - p.tp1 * fz.maker) : null;
+    const win2 = q * (1 - half) * (Math.abs(p.tp2 - E) - E * fz.maker - p.tp2 * fz.maker);
+    const both = (win1 || 0) + win2, need = m * 1.02, avail = a.available;
+    if (avail != null && need > avail) errs.push(`Needs ~$${need.toFixed(2)} of margin; $${avail.toFixed(2)} is available.`);
+    if (feeLoss > 0.2 * q * Math.abs(E - p.stop)) warns.push(`Round-trip fees are ${(feeLoss / (q * Math.abs(E - p.stop)) * 100).toFixed(0)}% of the risk (over 20%): the plan rule says SKIP.`);
+    const pc = x => ((x - E) / E * 100 >= 0 ? "+" : "") + ((x - E) / E * 100).toFixed(2) + "%";
+    if (now) {
+      const off = (E - now) / now * 100;
+      if (sg * off > 0.02) warns.push(`Your limit ${L ? "buy is above" : "sell is below"} the price now (${off.toFixed(2)}%): it fills AT ONCE near the price now.`);
+      else warns.push(`Waits for the price to come to ${px(E)} (${off >= 0 ? "+" : ""}${off.toFixed(2)}% from now), at most ${p.wait_s / 60} min, then cancels.`);
+    }
+    if (TK.p.status !== "ok") warns.push("The walk-forward check says NO EDGE: this side's zones did not hold more often than plain levels.");
+    for (const fl of TK.p.flags || []) warns.push(fl);
+    warns.push(a.auto_close === false ? "Auto close is OFF: only the stop, TP1, TP2 or you close it." :
+      `Auto close is ON: it closes at market after the ${TK.f.tf} maximum hold; a levels trade is never closed by a whale-signal flip.`);
+    const row = (l, v, c = "") => `<div><span>${l}</span><b class="${c}">${v}</b></div>`;
+    html = row("Entry (limit)", px(E)) +
+      row("Stop loss", `${px(p.stop)} <i>${pc(p.stop)}</i>`, "dn") +
+      row("Loss at stop", `−$${risk.toFixed(2)} <i>incl. $${feeLoss.toFixed(2)} fees</i>`, "dn") +
+      (p.tp1 != null ? row("TP1 (half)", `${px(p.tp1)} <i>${pc(p.tp1)} · +$${win1.toFixed(2)} net</i>`, "up") : row("TP1", "none", "mut")) +
+      row(p.tp1 != null ? "TP2 (rest)" : "TP2 (all)", `${px(p.tp2)} <i>${pc(p.tp2)} · +$${win2.toFixed(2)} net</i>`, "up") +
+      row("Win at both targets", `+$${both.toFixed(2)} <i>${(both / risk).toFixed(2)} × the loss, after fees</i>`, "up") +
+      row("Position", `$${pos.toFixed(2)} <i>${(q).toPrecision(4)} ${esc(TK.sym.replace(/USDT$/, ""))}</i>`) +
+      row("Margin", `$${need.toFixed(2)} <i>at ${lev}x${avail != null ? " · $" + avail.toFixed(2) + " available" : ""}</i>`, avail != null && need > avail ? "dn" : "") +
+      row("Liquidation", `${liq > 0 ? px(liq) : "none"} <i>${liq > 0 ? pc(liq) : ""} · ${liqFirst ? "⚠ before the stop" : "after the stop"} · maint. ${(mmr * 100).toFixed(2)}%</i>`, liqFirst ? "dn" : "") +
+      row("Fees", `maker ${(fz.maker * 100).toFixed(3)}% entry/TP · taker ${(fz.taker * 100).toFixed(3)}% stop`, "mut");
+  }
+  $("tk-calc").innerHTML = html;
+  $("tk-warn").innerHTML = [...errs.map(e => `<div class="dn">✕ ${esc(e)}</div>`), ...warns.map(w => `<div class="${/^(sequence|counter|no edge|only|The walk|Round)/.test(w) ? "w" : ""}">• ${esc(w)}</div>`)].join("");
+  const go = $("tk-go");
+  go.disabled = errs.length > 0 || TK.sending;
+  if (!TK.sending) go.textContent = errs.length ? "Fix the levels first" :
+    `Confirm ${L ? "BUY LONG" : "SELL SHORT"} $${Math.min(p.size_usd, a.max_usd).toFixed(2)} limit ${px(p.entry)}${a.manual_only ? " · REAL MONEY" : ""}`;
+}
+async function tkSend() {
+  const sym = TK.sym, f = TK.f, p = { ...tkRead(), source: "levels", tf: f.tf };
+  TK.sending = true; const go = $("tk-go"); go.disabled = true; go.textContent = "sending…";
+  $("tk-msg").textContent = "";
+  try {
+    const body = { take: sym, tf: TF_SEC[f.tf], side: TK.p.side, plan: p };
+    if (SR.accts) body.account = SR.accts.active;
+    const r = await fetch("/api/signal-trader", { method: "POST", headers: { "X-Token": TOKEN, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.ok) throw new Error(d.error || r.status);
+    const { ok, taken, ...view } = d; SR.auto = view;
+    tkClose();
+    alert(`${sym} ${taken.status === "open" ? "opened at " + px(taken.entry) : "limit order placed at " + px(taken.entry)} · stop ${px(taken.stop)}` +
+          `${taken.tp1 ? " · TP1 " + px(taken.tp1) : ""} · TP2 ${px(taken.target)}`);
+  } catch (err) {
+    $("tk-msg").innerHTML = `<span class="dn">Not sent: ${esc(err.message)}</span>`;
+  } finally { TK.sending = false; if (TK.f) tkCalc(); }
+}
 // Chart labels are queued while drawing and drawn last, each on a dark box, moved up or down when it would cover one
 // already placed (and dropped when there is no room: `must` labels are drawn anyway).
 const TAGS = { q: [], boxes: [] };
@@ -512,9 +700,10 @@ function drawLevels(g, L, v) {
     g.beginPath(); g.moveTo(0, Math.round(y0) + 0.5); g.lineTo(L.plotW, Math.round(y0) + 0.5); g.moveTo(0, Math.round(y1) + 0.5); g.lineTo(L.plotW, Math.round(y1) + 0.5); g.stroke();
     label(`${tag}${i + 1} ${px(z.mid)} · ${z.strength}`, (y0 + y1) / 2, `rgb(${rgb})`);
   });
-  const p = f.plan; if (!p) return;
+  const p = f.plan; if (!p || p.entry == null || !(p.status === "ok" || p.status === "no edge")) return;
   g.setLineDash([6, 4]); g.lineWidth = 1.3;
   for (const [k, c, t] of [["entry", "#e9ebf1", "ENTRY"], ["stop", "#f23f5d", "SL"], ["tp1", "#26c6a6", "TP1"], ["tp2", "#26c6a6", "TP2"]]) {
+    if (p[k] == null) continue;
     const yy = Math.round(v.y(p[k])) + 0.5; if (yy < 0 || yy > L.mainH) continue;
     g.strokeStyle = c; g.beginPath(); g.moveTo(L.plotW * 0.55, yy); g.lineTo(L.plotW, yy); g.stroke();
     tag(`${t} ${px(p[k])}`, L.plotW * 0.55 + 4, yy - 9, c, { prio: 3, must: true });
