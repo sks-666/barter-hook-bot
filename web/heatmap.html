@@ -89,6 +89,8 @@
   .lvp .u { color: var(--pos); } .lvp .d { color: var(--neg); } .lvp .m { color: var(--muted); } .lvp .s { display: block; color: var(--faint); font-size: 10px; }
   .lvp .note { padding: 6px 10px; color: var(--faint); font-size: 10.5px; line-height: 1.5; white-space: normal; }
   .lvp.min table, .lvp.min .note, .lvp.min .wl { display: none; }
+  .lvp .lv-rs { cursor: nesw-resize; user-select: none; touch-action: none; color: var(--muted); padding: 0 4px; font-size: 14px; line-height: 1; }
+  .lvp .lv-rs:hover { color: var(--text); }
   .lvp .w { color: var(--amber); } .lvp .s.fl { color: var(--amber); }
   .lvp .wl { padding: 3px 10px; color: var(--amber); font-size: 11px; border-bottom: 1px solid var(--grid); white-space: normal; }
   .lv-entry { margin-left: 6px; padding: 0 8px; border: 1px solid currentColor; font-size: 11px; font-weight: 700; }
@@ -476,9 +478,11 @@ function renderLevels() {
   const el = $("lvp");
   el.hidden = !OPT.levels; if (!OPT.levels) return;
   el.classList.toggle("min", OPT.lvMin);
+  lvSize(el);
   const d = SR.d && SR.sym === H.sym ? SR.d : null;
   const head = `<div class="hd"><b>Support &amp; resistance</b><span class="m">${d ? `${esc(d.symbol)} · ${px(d.price)} · book: ${d.book === "heatmap" ? "heatmap walls" : d.book === "snapshot" ? "snapshot (walls fill in as the heatmap records)" : "none"}` : SR.err ? `<span class="d">${esc(SR.err)}</span>` : "reading…"}</span>` +
-    `<span class="sp"></span><button type="button" data-lv-min title="${OPT.lvMin ? "Show the table" : "Hide the table (the zones stay on the chart)"}">${OPT.lvMin ? "▴" : "▾"}</button></div>`;
+    `<span class="sp"></span><button type="button" data-lv-min title="${OPT.lvMin ? "Show the table" : "Hide the table (the zones stay on the chart)"}">${OPT.lvMin ? "▴" : "▾"}</button>` +
+    `<span class="lv-rs" data-lv-rs title="Drag to resize the panel (up / right: bigger). Double-click: the default size" aria-hidden="true">⤢</span></div>`;
   if (!d) { el.innerHTML = head; return; }
   const zs = (z, k) => z ? `<span class="${k}">${px(z.lo)}–${px(z.hi)}</span><span class="s">${z.strength} · ${esc(z.why.slice(0, 2).join(", "))}</span>` : `<span class="m">—</span>`;
   const STATUS = { chop: "chop / no trade", "skip-fees": "SKIP – fees", wait: "wait" };
@@ -506,6 +510,25 @@ function renderLevels() {
       `<td>${zs(f.supports[0], "u")}</td><td>${zs(f.resistances[0], "d")}</td><td>${plan(f)}</td><td>${chk(f.check, f)}</td></tr>`).join("") +
     `</tbody></table><div class="note">${esc(d.note)} Entries are limit orders at a zone's near edge only; SL at least max(1×ATR, ½ the next timeframe's candle); net R:R after fees (maker ${(d.fees?.maker * 100).toFixed(3)}% entry/TP, taker ${(d.fees?.taker * 100).toFixed(3)}% stop). Click a row for its timeframe. Zones on the chart: green support, red resistance, brighter = stronger; dashed: the plan.</div>`;
 }
+// The panel's size: dragged from the grip, kept within the chart, remembered (OPT.lvW / lvH); double-click resets.
+function lvSize(el) {
+  const box = el.parentElement, maxW = box.clientWidth - 20, maxH = box.clientHeight - 50;
+  if (OPT.lvW) { el.style.width = Math.max(320, Math.min(maxW, OPT.lvW)) + "px"; el.style.maxWidth = "none"; }
+  else { el.style.width = ""; el.style.maxWidth = ""; }
+  if (OPT.lvH && !OPT.lvMin) { el.style.height = Math.max(120, Math.min(maxH, OPT.lvH)) + "px"; el.style.maxHeight = "none"; }
+  else { el.style.height = ""; el.style.maxHeight = OPT.lvH ? "none" : ""; }
+}
+$("lvp").addEventListener("pointerdown", e => {
+  const g = e.target.closest("[data-lv-rs]"); if (!g) return;
+  e.preventDefault();
+  const el = $("lvp"), r = el.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
+  if (OPT.lvMin) { OPT.lvMin = false; renderLevels(); }
+  const move = ev => { OPT.lvW = Math.round(r.width + ev.clientX - x0); OPT.lvH = Math.round(r.height - (ev.clientY - y0)); lvSize(el); };
+  const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); saveOpt(); };
+  window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+});
+$("lvp").addEventListener("dblclick", e => { if (!e.target.closest("[data-lv-rs]")) return; OPT.lvW = OPT.lvH = 0; saveOpt(); lvSize($("lvp")); });
+window.addEventListener("resize", () => { const el = $("lvp"); if (!el.hidden) lvSize(el); });
 $("lvp").addEventListener("click", e => {
   if (e.target.closest("[data-lv-min]")) { OPT.lvMin = !OPT.lvMin; saveOpt(); renderLevels(); return; }
   const en = e.target.closest("[data-entry]"); if (en) { e.stopPropagation(); tkOpen(en.dataset.entry); return; }
