@@ -771,7 +771,8 @@ class TelegramListener:
 
     async def _register_menu(self) -> None:
         try:
-            await self._call("setMyCommands", body={"commands": [{"command": c, "description": d} for c, d in MENU]})
+            menu = getattr(self.handler, "MENU", MENU)        # the real-money bot has its own (arbbot/live_commands.py)
+            await self._call("setMyCommands", body={"commands": [{"command": c, "description": d} for c, d in menu]})
         except Exception as e:  # cosmetic: the menu is optional
             log.info("could not register the Telegram command menu: %s", self.n._redact(f"{type(e).__name__}: {e}"))
 

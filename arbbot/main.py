@@ -588,6 +588,19 @@ async def amain(args: argparse.Namespace) -> None:
                          macro=macro, freq=freq, signal_desk=signal_desk, signal_trader=trader,
                          book_market=MarketData(stats_client, stats_client=stats_client) if stats_client else None,
                          accounts=accounts, signal_alerts=signal_alerts, levels_alerts=levels_alerts)
+        # The REAL-MONEY bot's Telegram: the real MAIN / SUB accounts and safe exits only (arbbot/live_commands.py);
+        # the paper / testnet commands are for the test bots
+        if live and cfg.execution.env == "mainnet" and accounts is not None:
+            from .live_commands import LiveCommands
+            from .positioning import view as positioning_view
+
+            def feed_line():
+                f = engine.snapshot()["feed"]
+                return f"Feed: {'OK' if f['ok'] else 'DOWN'} ({f['kind']})" + (" · monitor only: no arbitrage trades"
+                                                                              if args.no_trade else "")
+            listener.handler = LiveCommands(
+                accounts, ideas=handler._ideas, levels=dash.levels_view,
+                crowd=lambda sym, iv: positioning_view(dash.book_market or dash.market, sym, iv), feed=feed_line)
         if args.hosted:  # public interface: the READ-ONLY page behind a login, never the dashboard with its controls
             hosted_password, hosted_user = settings_from_env()
             runner = web.AppRunner(make_hosted_app(engine, ROOT / "vercel-dashboard" / "views" / "dashboard.html",

@@ -472,6 +472,7 @@ live.py       LiveExecutor (both legs concurrently, partial-fill rebalancing, re
 recorder.py   gzip-JSONL market recorder + depth sampler (data/recordings)
 backtest.py   (arbbot/backtest.py) info | slippage | replay with --set / --sweep
 commands.py   Telegram questions, /pause /resume, and custom paper trades /open /confirm /close (your chat only)
+live_commands.py  the REAL-MONEY bot's Telegram: MAIN / SUB balances, positions, orders, P&L; /close and /cancel exits
 portfolio.py  positions + SQLite persistence (data/<mode>-<env>-<feed>.db)
 server.py     aiohttp dashboard + WebSocket snapshots + guarded controls
 alerts.py     Telegram notifier (queued, rate-limited, token-safe)
@@ -516,7 +517,30 @@ monitor bot), it sends **no** signal messages. You still get the pause / halt / 
 is quiet, and `/signals` still answers. To get them anyway, marked "→ NOT trading (reason)", set
 `notify_signals_when_not_trading = true` under `[alerts]`.
 
-### Ask the bot from Telegram
+### Telegram on the REAL-MONEY bot (mainnet, `arbbot/live_commands.py`)
+
+The mainnet bot started with `--live` and the real order ticket answers Telegram with its own command set: your real
+Binance futures accounts (MAIN and SUB) and **safe exits only**. The paper / testnet commands below are not offered
+there. `mainnet.sh` turns the commands on by default (`--no-commands` turns them off); only one bot per Telegram token
+may answer, and only your `TELEGRAM_CHAT_ID` is answered.
+
+| You send | You get |
+|---|---|
+| `/status` | Each account: balance, available, open positions and P&L, orders, errors (e.g. a refused key); the feed |
+| `/balance` | MAIN / SUB futures balance, equity, available, unrealised (and any non-USDT futures assets) |
+| `/positions` · `/positions BTC` | Every real position (side, leverage, size, entry → mark, P&L, ROE, liquidation) · one coin with its stop / targets |
+| `/orders` · `/orders BTC` | Open orders: entries, stop-losses, take-profits |
+| `/pnl` | Realised P&L from Binance (closing fills, fees, funding): today (UTC), 7 and 30 days, wins / losses |
+| `/trades` | Trades from the Trade / Entry buttons: open, waiting, last closed |
+| `/ideas [1h]` · `/levels BTC` · `/crowd BTC 1h` | The combined signal · support & resistance plans · crowd positioning verdict |
+| `/close BTC [main\|sub]` | Preview, then **/confirm within 60 s**: market-close the real position, then cancel its leftover stop / targets |
+| `/cancel BTC [main\|sub]` | Preview, then **/confirm**: cancel BTC's **entry** orders not yet filled. A position's stop-loss and take-profits are never cancelled here |
+| `/no` | Drop the pending /close or /cancel |
+
+Not from Telegram, on purpose: opening or adding to a trade, moving a stop, settings (`/open`, `/buy`, `/auto` answer
+that they are not available). Those stay on the dashboard's ticket, where every number is checked before you confirm.
+
+### Ask the bot from Telegram (paper and testnet bots)
 
 Type in plain words or use the `/` menu (registered automatically):
 
